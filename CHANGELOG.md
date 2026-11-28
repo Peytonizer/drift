@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The tier 2 run-cap clocks and the "this run is a solar pre-cool" flag are now saved, so a restart or
+  reload no longer reopens a capped room at once or judges a running pre-cool by the ordinary rules.
 - The nightly review now counts only nights Drift was in control of. Each night records the share of
   minutes control was switched on and not paused after a manual change (`controlled_pct`); tuning
   suggestions use only nights at 90% or more, so a night with control off, or mostly paused, no longer

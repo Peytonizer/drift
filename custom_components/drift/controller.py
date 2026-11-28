@@ -261,6 +261,15 @@ class DriftController:
         # (saved by an older version) means an inherited run, which is never held.
         self.run_is_ours = bool(data.get("run_is_ours", False)) and data.get("ac_mode") == self.ac_mode_actual
         self.expected_mode = self.ac_mode_actual
+        # A restart must not reset the tier 2 run-cap clocks (a capped room would reopen at once) or
+        # forget that the run in progress is a solar pre-cool (it would be judged by ordinary rules).
+        known = {z.climate_id for z in self.zones}
+        for key, attr in (("zone_open_since", self._zone_open_since), ("zone_capped_until", self._zone_capped_until)):
+            for zid, iso in (data.get(key) or {}).items():
+                t = dt_util.parse_datetime(iso) if zid in known and iso else None
+                if t is not None:
+                    attr[zid] = dt_util.as_local(t)
+        self.running_precool = bool(data.get("running_precool", False)) and self.run_is_ours
         if main is None or main.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             # A restart isn't an outage: the entity just isn't loaded yet. Wait for its first
             # state instead of starting the "recently back" grace that would resend a person's change.
@@ -442,6 +451,9 @@ class DriftController:
                 "ac_mode": self.ac_mode_actual,
                 "run_is_ours": self.run_is_ours,
                 "expected_mode": self.expected_mode,
+                "running_precool": self.running_precool,
+                "zone_open_since": {k: v.isoformat() for k, v in self._zone_open_since.items()},
+                "zone_capped_until": {k: v.isoformat() for k, v in self._zone_capped_until.items()},
             }
         )
 

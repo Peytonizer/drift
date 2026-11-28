@@ -1038,3 +1038,22 @@ async def test_a_zero_cap_switches_the_cap_off(hass, freezer):
     c._update_caps(now)
     assert c._update_caps(now + timedelta(minutes=300)) == frozenset()
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_cap_clocks_and_the_precool_flag_survive_a_reload(hass, freezer):
+    entry, c, _, _ = await _watch_setup(hass, freezer, at="2026-01-15 22:00:00+11:00", nursery=24.5)
+    zid = "climate.ac_master"
+    now = dt_util.now()
+    hass.states.async_set("climate.ac", "cool", {"current_temperature": 24, "temperature": 23, "hvac_modes": ["off", "cool", "heat"]})
+    c.ac_mode_actual, c.run_is_ours, c.running_precool = "cool", True, True
+    c._zone_open_since[zid] = now - timedelta(minutes=20)
+    c._zone_capped_until[zid] = now + timedelta(minutes=40)
+    c._zone_open_since["climate.gone"] = now  # a zone no longer configured is dropped on load
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    c2 = entry.runtime_data
+    assert c2 is not c
+    assert c2._zone_open_since == {zid: now - timedelta(minutes=20)}
+    assert c2._zone_capped_until == {zid: now + timedelta(minutes=40)}
+    assert c2.running_precool
+    await hass.config_entries.async_unload(entry.entry_id)
