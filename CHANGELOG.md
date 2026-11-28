@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-11-29
 
+- The tier 1 room is no longer opened for every run. Before, its zone was always open, so a heat run for
+  the living areas could also warm a bedroom that was comfortably in band (and its zone became the MyZone
+  driver). Now it opens for a pre-cool, a need of its own, when it is within 1 °C of the band edge the run
+  works against (Tuning: "…or when it is within this of its band edge"), or past the hard limit. It is the
+  last room chosen when the ductwork needs more zones open, and a closed tier 1 room no longer keeps a run
+  alive. Switch it off with "Open the tier 1 room only when it needs it" in Configure → Tuning to get the
+  old always-open behaviour back, with no restart.
 - Optional fallback weather entity (Configure → Zones). When the main weather entity fails or returns no
   forecast (met.no was unavailable for an hour on 27 Nov, and Drift planned on the last forecast it had),
   Drift takes the hourly forecast from the fallback until the main one is back. The switch is logged once
@@ -22,13 +29,6 @@
 - The sleep-safe watchdog can no longer be silenced by a bug elsewhere. Each step of the one-minute
   sample (energy and night record, AC health check, notifications, door nudge, watchdog, save) now runs
   guarded on its own; a failure is logged with its traceback and the rest carry on.
-- The tier 1 room is no longer opened for every run. Before, its zone was always open, so a heat run for
-  the living areas could also warm a bedroom that was comfortably in band (and its zone became the MyZone
-  driver). Now it opens for a pre-cool, a need of its own, when it is within 1 °C of the band edge the run
-  works against (Tuning: "…or when it is within this of its band edge"), or past the hard limit. It is the
-  last room chosen when the ductwork needs more zones open, and a closed tier 1 room no longer keeps a run
-  alive. Switch it off with "Open the tier 1 room only when it needs it" in Configure → Tuning to get the
-  old always-open behaviour back, with no restart.
 
 ## 1.0.0 — 2026-11-27
 
