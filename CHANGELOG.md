@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The nightly review now counts only nights Drift was in control of. Each night records the share of
+  minutes control was switched on and not paused after a manual change (`controlled_pct`); tuning
+  suggestions use only nights at 90% or more, so a night with control off, or mostly paused, no longer
+  skews them. Nights stored before this was recorded don't count. The pre-cool suggestion is now worked
+  out when the sensor is read, so it follows the switch as it is rather than as it was at 07:00.
 - The sleep-safe watchdog can no longer be silenced by a bug elsewhere. Each step of the one-minute
   sample (energy and night record, AC health check, notifications, door nudge, watchdog, save) now runs
   guarded on its own; a failure is logged with its traceback and the rest carry on.

@@ -824,7 +824,8 @@ class DriftController:
                     continue
                 lo, hi = self.band(z, now)
                 samples[z.name] = (z.tier, ZoneSample(t, lo, hi))
-            self.night.sample(samples, ac_on, minute_of_window)
+            controlled = self.enabled and not (self.override_until and now < self.override_until)
+            self.night.sample(samples, ac_on, minute_of_window, controlled)
             self.night.ac_kwh += self.ac_watts_now * hours / 1000
             self.night.solar_kwh += solar_w * hours / 1000
             self.night.grid_kwh += grid_w * hours / 1000
@@ -841,6 +842,10 @@ class DriftController:
         self._was_in_window = in_win
         self._pending_preds = [p for p in self._pending_preds if p[0] > now - timedelta(minutes=5)]
 
+    def current_suggestions(self) -> list[str]:
+        """Worked out when asked, so the pre-cool advice follows the switch as it is now, not at 07:00."""
+        return suggestions(self.nights, self.cfg, self.precool_enabled)
+
     async def _finish_night(self, now: datetime) -> None:
         if self.night.minutes < 60:
             return
@@ -850,7 +855,7 @@ class DriftController:
         )
         self.nights.append(summary)
         self.nights = self.nights[-30:]
-        self.suggestions = suggestions(self.nights, self.cfg, self.precool_enabled)
+        self.suggestions = self.current_suggestions()
         self.night = NightRecorder()
         await self._async_save()
 

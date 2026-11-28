@@ -184,7 +184,7 @@ class ReviewSensor(DriftEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return len(self.controller.suggestions)
+        return len(self.controller.current_suggestions())
 
     @property
     def extra_state_attributes(self):
@@ -200,7 +200,7 @@ class ReviewSensor(DriftEntity, SensorEntity):
                 "total_grid_kwh": round(sum(x["grid_kwh"] for x in recent), 2),
                 "total_solar_kwh": round(sum(x["solar_kwh"] for x in recent), 2),
             }
-        return {"suggestions": c.suggestions, "last_7_nights": agg, "history": recent}
+        return {"suggestions": c.current_suggestions(), "last_7_nights": agg, "history": recent}
 
 
 class ModelSensor(DriftEntity, SensorEntity):

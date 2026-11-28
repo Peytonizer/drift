@@ -32,9 +32,12 @@ class NightRecorder:
     pred_errors: list = field(default_factory=list)  # |predicted 60 min ago - actual| for tier-1
     first_hour_out: int = 0  # minutes tier-1 out of band in first hour (ready-by check)
     tog: str | None = None  # sleepwear in use that night
+    controlled_minutes: int = 0  # minutes Drift had control: switched on and not paused after a manual change
 
-    def sample(self, zones: dict[str, tuple[int, ZoneSample]], ac_on: bool, minute_of_window: int) -> None:
+    def sample(self, zones: dict[str, tuple[int, ZoneSample]], ac_on: bool, minute_of_window: int, controlled: bool = False) -> None:
         self.minutes += 1
+        if controlled:
+            self.controlled_minutes += 1
         if ac_on:
             self.ac_minutes += 1
         for name, (tier, s) in zones.items():
@@ -65,6 +68,9 @@ class NightRecorder:
         return x
 
 
+CONTROLLED_MIN_PCT = 90
+
+
 def summarise(rec: NightRecorder, date_label: str, import_tariff: float, feed_in_tariff: float) -> dict:
     zones = {}
     for name, zm in rec.zone_minutes.items():
@@ -85,6 +91,7 @@ def summarise(rec: NightRecorder, date_label: str, import_tariff: float, feed_in
         "night": date_label,
         "tog": rec.tog,
         "minutes": rec.minutes,
+        "controlled_pct": round(100 * rec.controlled_minutes / max(rec.minutes, 1), 1),
         "tier1_in_band_pct": tier1[0]["in_band_pct"] if tier1 else None,
         "tier1_ready_minutes_out": rec.first_hour_out,
         "zones": zones,
@@ -99,8 +106,12 @@ def summarise(rec: NightRecorder, date_label: str, import_tariff: float, feed_in
 
 
 def suggestions(nights: list[dict], settings: dict, precool_enabled: bool) -> list[str]:
-    """Rules of thumb over the last up-to-7 nights."""
-    recent = nights[-7:]
+    """Rules of thumb over the last up-to-7 nights Drift was in control of.
+
+    A night with control off, or mostly paused after a manual change, says nothing about the tuning, so
+    it doesn't count (nights stored before this was recorded have no figure and don't count either).
+    """
+    recent = [x for x in nights if x.get("controlled_pct", 0) >= CONTROLLED_MIN_PCT][-7:]
     if not recent:
         return []
     out: list[str] = []

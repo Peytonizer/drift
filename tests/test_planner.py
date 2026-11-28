@@ -263,13 +263,39 @@ def test_review_and_suggestions():
     for i in range(5):
         r = NightRecorder(starts=6)
         for m in range(800):
-            r.sample({"Nursery": (1, ZoneSample(25.4 if m < 30 else 23, 21, 25)), "Master": (2, ZoneSample(24, 19, 25))}, m % 3 == 0, m)
+            r.sample({"Nursery": (1, ZoneSample(25.4 if m < 30 else 23, 21, 25)), "Master": (2, ZoneSample(24, 19, 25))}, m % 3 == 0, m, controlled=True)
         r.ac_kwh, r.grid_kwh, r.solar_kwh = 5, 4.5, 0.5
         nights.append(summarise(r, f"n{i}", 0.3, 0.05))
     s = suggestions(nights, {"cool_depth": 1.5, "min_off_minutes": 20, "start_lag_minutes": 10}, precool_enabled=False)
     text = " ".join(s)
     assert "compressor starts" in text and "pre-start lead" in text and "solar pre-cool" in text
     assert nights[0]["est_cost"] == round(4.5 * 0.3 + 0.5 * 0.05, 2)
+
+
+def _night(label, controlled_minutes, total=800):
+    r = NightRecorder(starts=6)
+    for m in range(total):
+        r.sample({"Nursery": (1, ZoneSample(25.4 if m < 30 else 23, 21, 25))}, m % 3 == 0, m, controlled=m < controlled_minutes)
+    r.ac_kwh, r.grid_kwh, r.solar_kwh = 5, 4.5, 0.5
+    return summarise(r, label, 0.3, 0.05)
+
+
+def test_review_counts_only_nights_drift_was_in_control_of():
+    settings = {"cool_depth": 1.5, "min_off_minutes": 20, "start_lag_minutes": 10}
+    assert _night("a", 800)["controlled_pct"] == 100.0 and _night("b", 400)["controlled_pct"] == 50.0
+    # control off for the whole stretch: nothing to say about the tuning
+    assert suggestions([_night(f"n{i}", 0) for i in range(5)], settings, precool_enabled=False) == []
+    # mostly paused after a manual change: also left out; 90% exactly still counts
+    assert suggestions([_night("p", 700)], settings, precool_enabled=False) == []
+    assert suggestions([_night("ok", 720)], settings, precool_enabled=False)
+    # nights stored before the figure existed count as not controlled
+    old = _night("old", 800)
+    del old["controlled_pct"]
+    assert suggestions([old], settings, precool_enabled=False) == []
+    # the pre-cool advice follows the switch as it is when asked
+    nights = [_night(f"n{i}", 800) for i in range(3)]
+    assert any("pre-cool" in x for x in suggestions(nights, settings, precool_enabled=False))
+    assert not any("pre-cool" in x for x in suggestions(nights, settings, precool_enabled=True))
 
 
 from sc.tog import DEFAULT_CHART, band_for, chart_from_options, recommend  # noqa: E402
