@@ -32,6 +32,8 @@ class NightRecorder:
     pred_errors: list = field(default_factory=list)  # |predicted 60 min ago - actual| for tier-1
     first_hour_out: int = 0  # minutes tier-1 out of band in first hour (ready-by check)
     tog: str | None = None  # sleepwear in use that night
+    tier1_unneeded_min: int = 0  # minutes the tier 1 room was open in a run that wasn't for it (the gate aims at 0)
+    lower_tier_runs: int = 0  # runs started for a tier 2 or 3 need
     controlled_minutes: int = 0  # minutes Drift had control: switched on and not paused after a manual change
 
     def sample(self, zones: dict[str, tuple[int, ZoneSample]], ac_on: bool, minute_of_window: int, controlled: bool = False) -> None:
@@ -91,6 +93,8 @@ def summarise(rec: NightRecorder, date_label: str, import_tariff: float, feed_in
         "night": date_label,
         "tog": rec.tog,
         "minutes": rec.minutes,
+        "tier1_open_unneeded_min": rec.tier1_unneeded_min,
+        "runs_for_lower_tiers": rec.lower_tier_runs,
         "controlled_pct": round(100 * rec.controlled_minutes / max(rec.minutes, 1), 1),
         "tier1_in_band_pct": tier1[0]["in_band_pct"] if tier1 else None,
         "tier1_ready_minutes_out": rec.first_hour_out,

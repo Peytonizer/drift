@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The nightly review records two more numbers: `tier1_open_unneeded_min` (minutes the tier 1 room was
+  open in a run that wasn't for it and wasn't near its band edge, which the tier 1 gate aims to hold at
+  0) and `runs_for_lower_tiers` (runs started for a tier 2 or 3 need). Both show on the last-night sensor.
 - The tier 2 run-cap clocks and the "this run is a solar pre-cool" flag are now saved, so a restart or
   reload no longer reopens a capped room at once or judges a running pre-cool by the ordinary rules.
 - The nightly review now counts only nights Drift was in control of. Each night records the share of

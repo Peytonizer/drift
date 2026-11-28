@@ -969,3 +969,18 @@ def test_gate_i_a_shut_nursery_does_not_keep_a_run_alive():
     assert "complete" in plan(inp).reason
     inp = mk(now, zs, warm, 24.0, ac_mode="heat", ac_since=now - timedelta(minutes=60), tier1_gate=False)
     assert "complete" not in plan(inp).reason
+
+
+def test_review_flags_the_nursery_open_for_a_run_that_is_not_for_it_and_the_tier_that_started_it():
+    # the gate on: she is shut, so nothing is "unneeded"; the run started for a tier 3 need
+    zs = zones(22.3, 22.0, 16.0)  # the other rooms are hard-violation cold in the day band
+    d = plan(mk(DAYTIME, zs, FLAT, 20.0))
+    assert d.action == "heat" and d.start_tier == 3 and not d.tier1_unneeded
+    # the gate off: she is opened anyway, and the review counts it
+    d = plan(mk(DAYTIME, zs, FLAT, 20.0, tier1_gate=False))
+    assert d.tier1_unneeded
+    # near her edge she is open on purpose, so it isn't counted
+    d = plan(mk(DAYTIME, zones(18.5, 22.0, 16.0), FLAT, 20.0))
+    assert d.zone_commands["nursery"].on and not d.tier1_unneeded
+    # a pre-cool is for her
+    assert not plan(mk(DAYTIME, zones(22.3, 22.0, 16.0), FLAT, 20.0)).precool

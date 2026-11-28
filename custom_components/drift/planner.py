@@ -162,6 +162,9 @@ class Decision:
     needs: list[Need] = field(default_factory=list)
     recoveries: list[Recovery] = field(default_factory=list)
     next_start: datetime | None = None
+    # for the nightly review only; neither changes what the planner does
+    tier1_unneeded: bool = False  # the tier 1 zone is open though the run isn't for it and it isn't near its edge
+    start_tier: int | None = None  # tier of the zone whose need started this run (None: not a start, or a pre-cool)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -529,6 +532,10 @@ def plan(inp: PlanInput) -> Decision:
             needing = {n.zone_id for n in needs if n.mode == action and (n.tier == 1 or not precool)}
             d.zone_commands, d.myzone = _zone_commands(inp, action, precool, needing, capped)
             d.driver_zone = d.myzone
+            t1 = next((z for z in inp.zones if z.tier == 1), None)
+            if t1 and d.zone_commands.get(t1.zone_id) and d.zone_commands[t1.zone_id].on and not precool:
+                strict = replace(inp, settings=replace(s, tier1_gate=True))  # judged as if the gate were on, even when it's off
+                d.tier1_unneeded = not _tier1_open(strict, t1, action, precool, needing)
         future = [n.latest_start for n in needs if n.latest_start > now]
         d.next_start = min(future) if future else None
         return d
@@ -599,7 +606,9 @@ def plan(inp: PlanInput) -> Decision:
     if hard:
         z, m = sorted(hard, key=lambda zm: zm[0].tier)[0]
         if off_for >= timedelta(minutes=5):  # hard limit overrides min-off (5 min debounce)
-            return build(m, f"{z.name} is {z.temp:.1f}°C, well outside its band — {m}ing now")
+            d = build(m, f"{z.name} is {z.temp:.1f}°C, well outside its band — {m}ing now")
+            d.start_tier = z.tier
+            return d
 
     mode = _pick_mode(due)
     if mode:
@@ -610,11 +619,13 @@ def plan(inp: PlanInput) -> Decision:
             d = build("off", f"Waiting for minimum off time (until {_fmt(resume)}) before {mode}ing for {zname}")
             d.next_start = resume
             return d
-        return build(
+        d = build(
             mode,
             f"{zname} forecast to reach {'above' if mode == 'cool' else 'below'} band at "
             f"{_fmt(n.violation_at)} (by {n.peak_excess:.1f}°C) — starting {mode} now",
         )
+        d.start_tier = n.tier
+        return d
 
     # solar pre-cool: bank coolness on hot afternoons while the panels are producing
     if (

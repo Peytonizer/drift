@@ -838,6 +838,9 @@ class DriftController:
                 samples[z.name] = (z.tier, ZoneSample(t, lo, hi))
             controlled = self.enabled and not (self.override_until and now < self.override_until)
             self.night.sample(samples, ac_on, minute_of_window, controlled)
+            d = self.decision
+            if ac_on and self.run_is_ours and d and d.action == self.ac_mode_actual and d.tier1_unneeded:
+                self.night.tier1_unneeded_min += 1
             self.night.ac_kwh += self.ac_watts_now * hours / 1000
             self.night.solar_kwh += solar_w * hours / 1000
             self.night.grid_kwh += grid_w * hours / 1000
@@ -1338,6 +1341,8 @@ class DriftController:
         drv = d.zone_commands.get(d.driver_zone) if d.driver_zone else None
         mst = self.hass.states.get(main)
         if self.ac_mode_actual != d.action or self.ac_unavailable_since is not None:
+            if self.ac_mode_actual == "off" and self.expected_mode != d.action and d.start_tier and d.start_tier > 1 and self.in_window(now):
+                self.night.lower_tier_runs += 1
             await self._send_mode(d.action, now)
         # every cycle, not only at a start: a pre-cool that carries on as an ordinary run (a need
         # fell due while the solar faded) must stop being treated as one
