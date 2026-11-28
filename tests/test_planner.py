@@ -20,7 +20,7 @@ for name in ("const", "model", "planner", "energy", "review", "tog", "bootstrap"
     spec.loader.exec_module(mod)
 
 from sc.model import ZoneModel, solar_factor  # noqa: E402
-from sc.planner import ForecastPoint, PlanInput, Settings, ZoneInput, plan, project_passive  # noqa: E402
+from sc.planner import ForecastPoint, PlanInput, Settings, ZoneInput, _zone_commands, plan, project_passive  # noqa: E402
 from sc.energy import AcPowerLearner, split_solar_grid  # noqa: E402
 from sc.review import NightRecorder, ZoneSample, summarise, suggestions  # noqa: E402
 
@@ -869,3 +869,77 @@ def test_precool_on_a_hot_night_may_go_to_the_full_precool_depth():
 def test_precool_with_the_forecast_aware_target_off_keeps_the_full_depth():
     inp, z = _coast(24.5, [(0, 8), (14, 8)], coast_target=False)
     assert pl._target(inp, z, "cool", True) == 21.0
+
+
+# --- tier 1 gate (batch 2, item 1): the bedroom is opened only when a run is for it --------------------
+DAYTIME = datetime(2026, 11, 29, 14, 0, tzinfo=AEDT)  # day band 18-26 for every zone
+FLAT = [ForecastPoint(DAYTIME + timedelta(hours=h), 20.0, 50) for h in range(1, 8)]
+
+
+def gate_inp(nursery, others=17.5, **kw):
+    return mk(DAYTIME, zones(nursery, 22.0, others), FLAT, 20.0, **kw)
+
+
+def test_gate_a_a_heat_run_for_other_rooms_leaves_the_nursery_shut():
+    # the 27 Nov case: the living areas are cold, the bedroom sits comfortably in band
+    inp = gate_inp(22.3)
+    cmds, myzone = _zone_commands(inp, "heat", False, {"lounge", "office", "living"})
+    assert not cmds["nursery"].on
+    assert myzone not in (None, "nursery")
+
+
+def test_gate_b_inside_the_margin_of_the_edge_it_opens():
+    cmds, _ = _zone_commands(gate_inp(18.8), "heat", False, {"lounge", "office", "living"})
+    assert cmds["nursery"].on  # 18.8 < 18 + 1.0
+    cmds, _ = _zone_commands(gate_inp(19.2), "heat", False, {"lounge", "office", "living"})
+    assert not cmds["nursery"].on
+
+
+def test_gate_c_its_own_need_opens_it():
+    cmds, myzone = _zone_commands(gate_inp(22.3), "heat", False, {"nursery", "lounge"})
+    assert cmds["nursery"].on
+
+
+def test_gate_d_an_opposite_need_still_ends_the_run():
+    now = DAYTIME
+    zs = zones(26.8, 22.0, 20.0)
+    hot = [ForecastPoint(now + timedelta(hours=h), 34.0, 10) for h in range(1, 8)]
+    inp = mk(now, zs, hot, 34.0, ac_mode="heat", ac_since=now - timedelta(minutes=60))
+    d = plan(inp)
+    assert d.action == "off" and d.reason.startswith("Stopping heat")
+
+
+def test_gate_e_a_precool_still_opens_the_nursery():
+    cmds, myzone = _zone_commands(gate_inp(22.3, others=23.0), "cool", True, {"nursery"})
+    assert cmds["nursery"].on and myzone == "nursery"
+
+
+def test_gate_f_the_filler_picks_the_nursery_last():
+    inp = gate_inp(22.3)
+    cmds, _ = _zone_commands(inp, "heat", False, {"lounge", "office"})
+    assert sum(c.on for c in cmds.values()) == 3 and not cmds["nursery"].on
+    inp = mk(DAYTIME, zones(22.3, 22.0, 17.5), FLAT, 20.0, min_open_zones=5)
+    cmds, _ = _zone_commands(inp, "heat", False, {"lounge", "office"})
+    assert cmds["nursery"].on  # the ductwork rule outranks the gate when nothing else is left
+
+
+def test_gate_g_off_reproduces_the_old_commands():
+    inp = gate_inp(22.3, tier1_gate=False)
+    cmds, _ = _zone_commands(inp, "heat", False, {"lounge", "office", "living"})
+    assert cmds["nursery"].on
+
+
+def test_gate_h_a_hard_violation_opens_it_and_drives():
+    inp = gate_inp(16.5, tier1_margin_c=0.0)
+    cmds, myzone = _zone_commands(inp, "heat", False, {"lounge"})
+    assert cmds["nursery"].on and myzone == "nursery"
+
+
+def test_gate_i_a_shut_nursery_does_not_keep_a_run_alive():
+    now = DAYTIME
+    zs = zones(19.0, 22.0, 23.5)  # nursery a little under its heat target, but outside the margin
+    warm = [ForecastPoint(now + timedelta(hours=h), 24.0, 20) for h in range(1, 8)]  # no need of its own later
+    inp = mk(now, zs, warm, 24.0, ac_mode="heat", ac_since=now - timedelta(minutes=60))
+    assert "complete" in plan(inp).reason
+    inp = mk(now, zs, warm, 24.0, ac_mode="heat", ac_since=now - timedelta(minutes=60), tier1_gate=False)
+    assert "complete" not in plan(inp).reason

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The tier 1 room is no longer opened for every run. Before, its zone was always open, so a heat run for
+  the living areas could also warm a bedroom that was comfortably in band (and its zone became the MyZone
+  driver). Now it opens for a pre-cool, a need of its own, when it is within 1 °C of the band edge the run
+  works against (Tuning: "…or when it is within this of its band edge"), or past the hard limit. It is the
+  last room chosen when the ductwork needs more zones open, and a closed tier 1 room no longer keeps a run
+  alive. Switch it off with "Open the tier 1 room only when it needs it" in Configure → Tuning to get the
+  old always-open behaviour back, with no restart.
+
 ## 1.0.0 — 2026-11-27
 
 First release: the code that has been in control, without a manual override, since 23 November 2026.

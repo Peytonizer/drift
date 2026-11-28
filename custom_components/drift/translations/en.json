@@ -88,6 +88,8 @@
           "tolerance_c": "Tolerance for brief, small excursions",
           "horizon_hours": "Look-ahead horizon",
           "min_open_zones": "Minimum open zones while running",
+          "tier1_gate": "Open the tier 1 room only when it needs it (off = always open)",
+          "tier1_margin_c": "…or when it is within this of its band edge",
           "override_minutes": "Pause after a manual change",
           "allow_cooling": "Allow cooling",
           "allow_heating": "Allow heating",

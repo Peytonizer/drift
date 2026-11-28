@@ -60,6 +60,8 @@ class Settings:
     recovery_minutes: int = 45
     hard_margin_c: float = 1.0
     min_open_zones: int = 3
+    tier1_gate: bool = True  # open the tier 1 room only when a run is for it, or it is near its band edge
+    tier1_margin_c: float = 1.0  # "near": within this of the band edge the run is working against
     precool_enabled: bool = True
     precool_start_hour: int = 13
     precool_min_outdoor: float = 28.0
@@ -417,6 +419,21 @@ def _setpoint_for(inp: PlanInput, mode: str, target: float) -> float:
     return float(min(max(sp, inp.min_setpoint), inp.max_setpoint))
 
 
+def _tier1_open(inp: PlanInput, zone: ZoneInput, mode: str, precool: bool, needing: set[str]) -> bool:
+    """Whether a run in this mode should open the tier 1 room.
+
+    It used to be always on, so a heat run for the living areas also warmed the bedroom (and its zone
+    became the MyZone driver). Now it opens for a pre-cool (that is the point of it), its own need, or
+    when it is within tier1_margin_c of the band edge the run works against, or past the hard limit.
+    """
+    if not inp.settings.tier1_gate or precool or zone.zone_id in needing or zone.temp is None:
+        return True
+    lo, hi = inp.band_fn(zone.zone_id, inp.now)
+    m = inp.settings.tier1_margin_c
+    near = zone.temp > hi - m if mode == "cool" else zone.temp < lo + m
+    return near or _hard_violation(inp, zone, mode)
+
+
 def _zone_commands(
     inp: PlanInput, mode: str, precool: bool, needing: set[str], capped: frozenset[str] = frozenset()
 ) -> tuple[dict[str, ZoneCommand], str | None]:
@@ -426,10 +443,12 @@ def _zone_commands(
     for z in zones:
         target = _target(inp, z, mode, precool)
         lo, hi = inp.band_fn(z.zone_id, inp.now)
-        if z.tier == 1 or z.constant:
+        if z.constant:
             # Constant zones are how the AC relieves duct pressure; leaving them on (with a
             # setpoint) lets its controller open them whenever it needs to.
             on = True
+        elif z.tier == 1:
+            on = _tier1_open(inp, z, mode, precool, needing)
         elif z.zone_id in capped:
             on = False  # it hit its run cap: shut until the cool-down ends
         elif z.zone_id in needing:
@@ -445,7 +464,7 @@ def _zone_commands(
     if open_count < s.min_open_zones:
         closed = [z for z in zones if not cmds[z.zone_id].on]
         # during a pre-cool the filler zones are the low-priority rooms, so the tier 2 room isn't cooled by default
-        closed.sort(key=lambda z: (z.zone_id in capped, -z.tier if precool else z.tier, -(z.temp or 0) if mode == "cool" else (z.temp or 0)))
+        closed.sort(key=lambda z: (z.zone_id in capped, z.tier == 1, -z.tier if precool else z.tier, -(z.temp or 0) if mode == "cool" else (z.temp or 0)))
         for z in closed[: s.min_open_zones - open_count]:
             cmds[z.zone_id].on = True
     # MyZone: highest-priority zone that still needs conditioning
@@ -540,6 +559,7 @@ def plan(inp: PlanInput) -> Decision:
         precool_run = precool and not (precool_ending and needed_now)
         # zones still above/below their target (the reason we're running)
         unsatisfied = []
+        needing_now = {n.zone_id for n in needs if n.mode == mode and (n.tier == 1 or not precool_run)}
         for z in inp.zones:
             if z.temp is None:
                 continue
@@ -547,6 +567,8 @@ def plan(inp: PlanInput) -> Decision:
                 continue  # a pre-cool is for the tier 1 room only
             if z.zone_id in capped:
                 continue  # it hit its cap: its target no longer keeps the AC running
+            if z.tier == 1 and not _tier1_open(inp, z, mode, precool_run, needing_now):
+                continue  # a closed tier 1 room mustn't keep a run alive that isn't for it
             tgt = _target(inp, z, mode, precool_run)
             lo, hi = inp.band_fn(z.zone_id, now)
             if z.tier <= 2:

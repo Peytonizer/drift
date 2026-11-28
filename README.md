@@ -61,7 +61,7 @@ It starts **disabled (shadow mode)**. Watch `sensor.drift_status` → `reason`, 
 | Bands: tier 1/2/3 overnight, daytime guard | Number entities on the device page (editing tier 1 by hand switches TOG to *Manual*) |
 | Overnight window | Time entities (default 17:30 → 07:00) |
 | Control on/off, solar pre-cool | Switches |
-| Run/off times, tier 2 run cap and cool-down, depths, tolerance, natural recovery, tariffs, heating/cooling allowed | Configure → Tuning |
+| Run/off times, tier 2 run cap and cool-down, depths, tolerance, natural recovery, tier 1 gate and margin, tariffs, heating/cooling allowed | Configure → Tuning |
 | TOG chart, bedtime notification | Configure → Sleepwear (TOG) |
 | Zone tiers, sensors, meter | Configure → Zones / Energy |
 

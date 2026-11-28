@@ -43,6 +43,8 @@ CONF_START_LAG = "start_lag_minutes"
 CONF_TOLERANCE = "tolerance_c"
 CONF_OVERRIDE_MINUTES = "override_minutes"
 CONF_MIN_OPEN_ZONES = "min_open_zones"
+CONF_TIER1_GATE = "tier1_gate"
+CONF_TIER1_MARGIN = "tier1_margin_c"
 CONF_PRECOOL_MIN_SURPLUS = "precool_min_surplus_w"
 CONF_PRECOOL_MIN_OUTDOOR = "precool_min_outdoor_c"
 CONF_PRECOOL_START_HOUR = "precool_start_hour"
@@ -69,6 +71,8 @@ DEFAULTS = {
     CONF_TOLERANCE: 0.3,
     CONF_OVERRIDE_MINUTES: 120,
     CONF_MIN_OPEN_ZONES: 3,
+    CONF_TIER1_GATE: True,
+    CONF_TIER1_MARGIN: 1.0,
     CONF_PRECOOL_MIN_SURPLUS: 2500,
     CONF_PRECOOL_MIN_OUTDOOR: 28.0,
     CONF_PRECOOL_START_HOUR: 13,
