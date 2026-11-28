@@ -902,6 +902,23 @@ async def test_watchdog_alerts_when_the_room_stays_out_of_band_even_with_control
     await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_watchdog_still_alerts_when_another_sample_step_raises(hass, freezer, caplog):
+    entry, c, create, dismiss = await _watch_setup(hass, freezer)
+
+    async def boom(now):
+        raise RuntimeError("a bug elsewhere")
+
+    # every step that runs before the watchdog fails: it must still raise its alert
+    c._maybe_notify = boom
+    c._check_ac_health = boom
+    c._maybe_door_nudge = boom
+    c._async_record = boom
+    await _minutes(hass, freezer, c, 18)
+    assert len([x for x in create if x.data["notification_id"] == "drift_tier1_out_of_band_severe"]) == 1
+    assert "Drift sample step failed" in caplog.text
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_watchdog_clears_after_ten_minutes_back_in_band(hass, freezer):
     entry, c, create, dismiss = await _watch_setup(hass, freezer)
     await _minutes(hass, freezer, c, 18)

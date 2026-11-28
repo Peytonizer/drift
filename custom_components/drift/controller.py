@@ -768,6 +768,29 @@ class DriftController:
 
     async def _async_sample(self, now: datetime) -> None:
         now = dt_util.as_local(now)
+        # Each step is guarded on its own: a bug in one must not skip the rest, and above all must not
+        # silence the sleep-safe watchdog, which exists to catch what the planner and the rest get wrong.
+        await self._guarded("track main mode", self._track_main_mode_and_presence, now)
+        await self._guarded("energy and night record", self._async_record, now)
+        await self._guarded("AC health check", self._check_ac_health, now)
+        await self._guarded("notification", self._maybe_notify, now)
+        await self._guarded("door nudge", self._maybe_door_nudge, now)
+        await self._guarded("watchdog", self._check_watchdog, now)
+        self._save_counter += 1
+        if self._save_counter >= 10:
+            self._save_counter = 0
+            await self._guarded("save", self._async_save)
+        self._notify()
+
+    async def _guarded(self, label: str, fn, *args) -> None:
+        try:
+            res = fn(*args)
+            if hasattr(res, "__await__"):
+                await res
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Drift sample step failed: %s", label)
+
+    async def _track_main_mode_and_presence(self, now: datetime) -> None:
         self._track_main_mode(now)
         if self.rules:
             was = dict(self.presence_now)
@@ -775,6 +798,7 @@ class DriftController:
             if self.presence_now != was:
                 self.hass.async_create_task(self._async_control(now))
 
+    async def _async_record(self, now: datetime) -> None:
         grid = _f(self.hass.states.get(self.cfg.get(CONF_GRID_POWER))) if self.cfg.get(CONF_GRID_POWER) else None
         if grid is not None and not self.cfg.get(CONF_GRID_IMPORT_NEGATIVE, True):
             grid = -grid
@@ -816,16 +840,6 @@ class DriftController:
             await self._finish_night(now)
         self._was_in_window = in_win
         self._pending_preds = [p for p in self._pending_preds if p[0] > now - timedelta(minutes=5)]
-
-        await self._check_ac_health(now)
-        await self._maybe_notify(now)
-        await self._maybe_door_nudge(now)
-        await self._check_watchdog(now)
-        self._save_counter += 1
-        if self._save_counter >= 10:
-            self._save_counter = 0
-            await self._async_save()
-        self._notify()
 
     async def _finish_night(self, now: datetime) -> None:
         if self.night.minutes < 60:

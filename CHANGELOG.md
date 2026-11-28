@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The sleep-safe watchdog can no longer be silenced by a bug elsewhere. Each step of the one-minute
+  sample (energy and night record, AC health check, notifications, door nudge, watchdog, save) now runs
+  guarded on its own; a failure is logged with its traceback and the rest carry on.
 - The tier 1 room is no longer opened for every run. Before, its zone was always open, so a heat run for
   the living areas could also warm a bedroom that was comfortably in band (and its zone became the MyZone
   driver). Now it opens for a pre-cool, a need of its own, when it is within 1 °C of the band edge the run
