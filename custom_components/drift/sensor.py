@@ -65,6 +65,7 @@ class StatusSensor(DriftEntity, SensorEntity):
             "active_rules": c.active_rules(dt_util.now()),
             "outdoor_now": c.outdoor,
             "outdoor_source": c.outdoor_source,
+            "forecast_source": c.forecast_source,
             "zones": {
                 z.name: {
                     "tier": z.tier,

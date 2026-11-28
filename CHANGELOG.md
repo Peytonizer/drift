@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Optional fallback weather entity (Configure → Zones). When the main weather entity fails or returns no
+  forecast (met.no was unavailable for an hour on 27 Nov, and Drift planned on the last forecast it had),
+  Drift takes the hourly forecast from the fallback until the main one is back. The switch is logged once
+  each way and `forecast_source` on the status sensor shows which one is in use. A fallback without cloud
+  cover borrows the cloud figures from the forecast Drift already held for the same hours, as a missing
+  value would read as a clear sky. A failed refresh is now logged once per outage, not every cycle.
+  With no fallback set, behaviour is unchanged.
 - The nightly review records two more numbers: `tier1_open_unneeded_min` (minutes the tier 1 room was
   open in a run that wasn't for it and wasn't near its band edge, which the tier 1 gate aims to hold at
   0) and `runs_for_lower_tiers` (runs started for a tier 2 or 3 need). Both show on the last-night sensor.

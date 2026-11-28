@@ -58,6 +58,7 @@ from .const import (
     CONF_CONSTANT_ZONES,
     CONF_TOLERANCE,
     CONF_WEATHER,
+    CONF_WEATHER_FALLBACK,
     DEFAULTS,
     DOMAIN,
 )
@@ -98,6 +99,7 @@ def zones_schema(d: dict) -> vol.Schema:
             vol.Required(CONF_TIER1_ZONE, default=d.get(CONF_TIER1_ZONE, vol.UNDEFINED)): _ent("climate"),
             _opt(CONF_TIER1_SENSOR, d): _ent("sensor", device_class="temperature"),
             _opt(CONF_OUTDOOR_SENSOR, d): _ent("sensor", device_class="temperature"),
+            _opt(CONF_WEATHER_FALLBACK, d): _ent("weather"),
             _opt(CONF_TIER1_DOOR_SENSOR, d): _ent("binary_sensor", device_class=["door", "opening", "window"]),
             vol.Optional(CONF_TIER2_ZONES, default=d.get(CONF_TIER2_ZONES, [])): _ent("climate", multiple=True),
             vol.Optional(CONF_TIER3_ZONES, default=d.get(CONF_TIER3_ZONES, [])): _ent("climate", multiple=True),

@@ -56,6 +56,7 @@ from .const import (
     CONF_CONSTANT_ZONES,
     CONF_TOLERANCE,
     CONF_WEATHER,
+    CONF_WEATHER_FALLBACK,
     CONTROL_INTERVAL_MIN,
     DEFAULTS,
     SAMPLE_INTERVAL_SEC,
@@ -151,6 +152,8 @@ class DriftController:
         self.reason = ""
         self.forecast: list[ForecastPoint] = []
         self._forecast_at: datetime | None = None
+        self.forecast_source: str | None = None  # the weather entity the current forecast came from
+        self._forecast_failing = False  # a failed refresh is logged once per outage, not every cycle
         self.outdoor: float | None = None
         self.outdoor_source: str | None = None
         self.outdoor_model: float | None = None
@@ -698,29 +701,54 @@ class DriftController:
             out.append(ForecastPoint(p.when, p.temp + bias * w, p.cloud))
         return out
 
+    async def _fetch_forecast(self, entity_id: str) -> list[ForecastPoint]:
+        resp = await self.hass.services.async_call(
+            "weather", "get_forecasts", {"entity_id": entity_id, "type": "hourly"}, blocking=True, return_response=True
+        )
+        fc = []
+        for r in (resp or {}).get(entity_id, {}).get("forecast", []):
+            when = dt_util.parse_datetime(r["datetime"])
+            if when is None or r.get("temperature") is None:
+                continue
+            fc.append(ForecastPoint(dt_util.as_local(when), float(r["temperature"]), r.get("cloud_coverage")))
+        return fc
+
     async def _async_refresh_forecast(self, now: datetime) -> None:
         if self._forecast_at and now - self._forecast_at < timedelta(minutes=30) and self.forecast:
             return
+        primary = self.cfg[CONF_WEATHER]
+        fallback = self.cfg.get(CONF_WEATHER_FALLBACK)
+        fc: list[ForecastPoint] = []
+        source = primary
+        err: Exception | None = None
         try:
-            resp = await self.hass.services.async_call(
-                "weather",
-                "get_forecasts",
-                {"entity_id": self.cfg[CONF_WEATHER], "type": "hourly"},
-                blocking=True,
-                return_response=True,
-            )
-            rows = (resp or {}).get(self.cfg[CONF_WEATHER], {}).get("forecast", [])
-            fc = []
-            for r in rows:
-                when = dt_util.parse_datetime(r["datetime"])
-                if when is None or r.get("temperature") is None:
-                    continue
-                fc.append(ForecastPoint(dt_util.as_local(when), float(r["temperature"]), r.get("cloud_coverage")))
+            fc = await self._fetch_forecast(primary)
+        except Exception as e:  # noqa: BLE001
+            err = e
+        if not fc and fallback and fallback != primary:
+            try:
+                fc = await self._fetch_forecast(fallback)
+                source = fallback
+            except Exception as e2:  # noqa: BLE001
+                err = err or e2
             if fc:
-                self.forecast = fc
-                self._forecast_at = now
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Forecast refresh failed: %s", err)
+                # The fallback may have no cloud cover (BoM has none), and a missing value reads as clear
+                # sky, which over-predicts solar gain. Borrow it from the forecast we already hold.
+                held = {p.when: p.cloud for p in self.forecast if p.cloud is not None}
+                fc = [p if p.cloud is not None else ForecastPoint(p.when, p.temp, held.get(p.when)) for p in fc]
+        if fc:
+            self.forecast = fc
+            self._forecast_at = now
+            self._forecast_failing = False
+            if source != self.forecast_source:
+                if source == primary and self.forecast_source:
+                    _LOGGER.info("Forecast from %s again", primary)
+                elif source != primary:
+                    _LOGGER.warning("Forecast from %s is unavailable; using the fallback %s", primary, source)
+                self.forecast_source = source
+        elif not self._forecast_failing:
+            self._forecast_failing = True
+            _LOGGER.warning("Forecast refresh failed: %s", err or "no forecast returned")
 
     # ------------------------------------------------------------------ phase power -> AC power learning
     @callback

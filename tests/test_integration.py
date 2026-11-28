@@ -1057,3 +1057,70 @@ async def test_cap_clocks_and_the_precool_flag_survive_a_reload(hass, freezer):
     assert c2._zone_capped_until == {zid: now + timedelta(minutes=40)}
     assert c2.running_precool
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+# ------------------------------------------------------------------ forecast fallback
+async def _fallback_setup(hass, freezer):
+    from homeassistant.exceptions import HomeAssistantError
+
+    entry, c, _, _ = await _watch_setup(hass, freezer, at="2026-01-15 22:00:00+11:00", nursery=24.5)
+    state = {"primary_down": False, "backup_down": False}
+    hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+
+    async def get_forecasts(call) -> ServiceResponse:
+        eid = call.data["entity_id"]
+        if (eid == "weather.home" and state["primary_down"]) or (eid == "weather.backup" and state["backup_down"]):
+            raise HomeAssistantError("entity unavailable")
+        # the backup has no cloud cover, like a forecast that only gives temperatures
+        row = lambda i, t: {"datetime": (hour + timedelta(hours=i + 1)).isoformat(), "temperature": t, **({"cloud_coverage": 70} if eid == "weather.home" else {})}  # noqa: E731
+        base = 30 if eid == "weather.home" else 12
+        return {eid: {"forecast": [row(i, base + i) for i in range(6)]}}
+
+    hass.services.async_remove("weather", "get_forecasts")
+    hass.services.async_register("weather", "get_forecasts", get_forecasts, supports_response=SupportsResponse.ONLY)
+    c.cfg["weather_fallback"] = "weather.backup"
+    return entry, c, state
+
+
+async def _refresh(c):
+    c._forecast_at = None
+    await c._async_refresh_forecast(dt_util.now())
+
+
+async def test_the_fallback_forecast_is_used_while_the_main_one_fails_and_borrows_its_cloud(hass, freezer, caplog):
+    entry, c, state = await _fallback_setup(hass, freezer)
+    await _refresh(c)
+    assert c.forecast_source == "weather.home" and c.forecast[0].temp == 30 and c.forecast[0].cloud == 70
+    state["primary_down"] = True
+    await _refresh(c)
+    assert c.forecast_source == "weather.backup" and c.forecast[0].temp == 12
+    assert all(p.cloud == 70 for p in c.forecast)  # carried over from the last good forecast, same hours
+    assert caplog.text.count("using the fallback") == 1
+    await _refresh(c)
+    assert caplog.text.count("using the fallback") == 1  # said once per switch, not every cycle
+    state["primary_down"] = False
+    await _refresh(c)
+    assert c.forecast_source == "weather.home" and c.forecast[0].temp == 30
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_with_both_sources_down_the_old_forecast_is_kept_and_one_warning_logged(hass, freezer, caplog):
+    entry, c, state = await _fallback_setup(hass, freezer)
+    await _refresh(c)
+    kept = list(c.forecast)
+    state["primary_down"] = state["backup_down"] = True
+    await _refresh(c)
+    await _refresh(c)
+    assert c.forecast == kept
+    assert caplog.text.count("Forecast refresh failed") == 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_without_a_fallback_nothing_changes(hass, freezer):
+    entry, c, state = await _fallback_setup(hass, freezer)
+    c.cfg.pop("weather_fallback")
+    await _refresh(c)
+    state["primary_down"] = True
+    await _refresh(c)
+    assert c.forecast_source == "weather.home" and c.forecast[0].temp == 30  # kept, no switch
+    await hass.config_entries.async_unload(entry.entry_id)
