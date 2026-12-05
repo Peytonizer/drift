@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-06
 
 - A solar pre-cool no longer starves an overdue tier 2 room. A pre-cool opens the tier 1 room only, and
   it ran until that room hit its pre-cool target or the sun faded, so a tier 2 room whose need was already
