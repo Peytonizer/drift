@@ -167,3 +167,42 @@ class DoorModels:
     def from_dict(cls, d: dict | None) -> "DoorModels":
         d = d or {}
         return cls(ZoneModel.from_dict(d.get("open")), ZoneModel.from_dict(d.get("closed")))
+
+
+@dataclass
+class ActiveRateLog:
+    """Running mean of the active cooling/heating sample, by AC fan mode and number of open zones (IDEAS 26).
+
+    Record-only: nothing reads it to plan. `ZoneModel.cool_rate`/`heat_rate` are scalar and not
+    fan-aware; this log shows whether the fan mode or the airflow sharing moves the real rate before
+    anyone teaches the model about it. Counts stay small (a handful of modes times zone counts).
+    """
+
+    cells: dict[str, list[float]] = field(default_factory=dict)  # "cool|medium|4" -> [n, mean]
+
+    @staticmethod
+    def key(mode: str, fan: str | None, open_zones: int) -> str:
+        return f"{mode}|{fan or 'unknown'}|{open_zones}"
+
+    def add(self, mode: str, fan: str | None, open_zones: int, sample: float) -> None:
+        if not 0.2 < sample < 12:  # the same window update_active accepts
+            return
+        n, mean = self.cells.get(self.key(mode, fan, open_zones), [0, 0.0])
+        n += 1
+        self.cells[self.key(mode, fan, open_zones)] = [n, mean + (sample - mean) / n]
+
+    def summary(self) -> dict[str, dict[str, float]]:
+        return {k: {"n": int(v[0]), "mean": round(v[1], 2)} for k, v in sorted(self.cells.items())}
+
+    def to_dict(self) -> dict:
+        return {k: [int(v[0]), v[1]] for k, v in self.cells.items()}
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> "ActiveRateLog":
+        cells: dict[str, list[float]] = {}
+        for k, v in (d or {}).items():
+            try:
+                cells[str(k)] = [int(v[0]), float(v[1])]
+            except (TypeError, ValueError, IndexError):
+                continue  # a damaged cell is dropped, never fatal
+        return cls(cells)

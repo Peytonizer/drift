@@ -1124,3 +1124,22 @@ async def test_without_a_fallback_nothing_changes(hass, freezer):
     await _refresh(c)
     assert c.forecast_source == "weather.home" and c.forecast[0].temp == 30  # kept, no switch
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_status_shows_fan_mode_open_zones_and_vents(hass: HomeAssistant, freezer):
+    """IDEAS 26: record-only airflow context. A missing vent sensor reads as None, never an error."""
+    freezer.move_to("2026-01-15 21:00:00+11:00")
+    await _setup_states(hass)
+    hass.states.async_set(
+        "climate.ac", "off",
+        {"friendly_name": "AC", "temperature": 22, "fan_mode": "high", "hvac_modes": ["off", "cool", "heat", "fan_only", "dry"]},
+    )
+    hass.states.async_set("sensor.ac_master_vent", "75")
+    await _config_flow(hass)
+    attrs = hass.states.get("sensor.drift_status").attributes
+    assert attrs["fan_mode"] == "high"
+    assert attrs["open_zones"] == 5  # every fixture zone is heat_cool
+    assert attrs["active_rates"] == {}
+    vents = attrs["vents"]
+    assert vents["AC Master"] == 75.0 if "AC Master" in vents else list(vents.values()).count(75.0) == 1
+    assert None in vents.values()

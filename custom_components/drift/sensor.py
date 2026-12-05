@@ -66,6 +66,11 @@ class StatusSensor(DriftEntity, SensorEntity):
             "outdoor_now": c.outdoor,
             "outdoor_source": c.outdoor_source,
             "forecast_source": c.forecast_source,
+            # IDEAS 26: record only. What the AC's airflow was doing, so cooling speed can be read against it.
+            "fan_mode": c.fan_mode(),
+            "open_zones": c.open_zone_count(),
+            "vents": {z.name: c.vent_pct(z) for z in c.zones},
+            "active_rates": c.active_log.summary(),
             "zones": {
                 z.name: {
                     "tier": z.tier,

@@ -563,7 +563,11 @@ def plan(inp: PlanInput) -> Decision:
         )
         precool_ending = precool and (not s.precool_enabled or solar_gone)
         needed_now = any(n.mode == mode for n in due) or any(m == mode for _, m in hard)
-        precool_run = precool and not (precool_ending and needed_now)
+        # A tier 2 need that is already due also ends the pre-cool's special status: it ignores every room
+        # but tier 1, so a hot tier 2 room whose latest start has passed would otherwise wait for the tier 1 room
+        # to reach its pre-cool target, which can take hours on a hot afternoon (seen live: about three hours).
+        tier2_due = any(n.mode == mode and n.tier == 2 for n in due)
+        precool_run = precool and not ((precool_ending and needed_now) or tier2_due)
         # zones still above/below their target (the reason we're running)
         unsatisfied = []
         needing_now = {n.zone_id for n in needs if n.mode == mode and (n.tier == 1 or not precool_run)}

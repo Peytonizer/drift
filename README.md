@@ -84,7 +84,7 @@ The defaults follow Love to Dream's Australian ratings. Brands differ, so edit t
 
 | Entity | What it is |
 |---|---|
-| `sensor.drift_status` | idle / cooling / heating / precooling / manual_override / ac_unreachable / disabled. Attributes: reason, MyZone, next start, whether the AC is reachable, any command still being retried, per-zone temperature, band and command. |
+| `sensor.drift_status` | idle / cooling / heating / precooling / manual_override / ac_unreachable / disabled. Attributes: reason, MyZone, next start, whether the AC is reachable, any command still being retried, per-zone temperature, band and command, plus record-only airflow context: the AC's fan mode, how many zones are open, each zone's vent opening and the running mean cooling/heating rate by fan mode and open-zone count. |
 | `sensor.drift_tier_1_sleepwear_recommendation` | Recommended TOG for tonight, with the room's natural overnight range. |
 | `sensor.drift_tier_1_predicted_in_1h` / `_3h` | Projection with the AC off. |
 | `sensor.drift_ac_power_estimated`, `…_ac_energy*` | Power and energy. The energy sensors work with the Energy dashboard. |

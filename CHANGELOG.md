@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- A solar pre-cool no longer starves an overdue tier 2 room. A pre-cool opens the tier 1 room only, and
+  it ran until that room hit its pre-cool target or the sun faded, so a tier 2 room whose need was already
+  due waited (on a hot afternoon it ran about three hours with the tier 2 room shut and warming). Now a due
+  tier 2 need ends the pre-cool's special status: the run carries on as an ordinary run and that room opens.
+  A tier 2 room in its run-cap cool-down still doesn't count.
+- Record-only airflow log. `sensor.drift_status` gains `fan_mode`, `open_zones`, `vents` (each zone's
+  damper opening, when its vent sensor exists) and `active_rates`: the running mean of the active cooling and
+  heating sample by fan mode and number of open zones, kept in Drift's store. Nothing reads it to plan; it is
+  there to show whether fan speed or airflow sharing changes the real rate before the model is taught about it.
+
 ## 1.1.0 — 2026-11-29
 
 - The tier 1 room is no longer opened for every run. Before, its zone was always open, so a heat run for

@@ -65,7 +65,7 @@ from .const import (
     WINDOW_DEFAULTS,
 )
 from .energy import AcPowerLearner, EnergyTotals, split_solar_grid
-from .model import DoorModels, ZoneModel, solar_factor
+from .model import ActiveRateLog, DoorModels, ZoneModel, solar_factor
 from .planner import Decision, ForecastPoint, PlanInput, Settings, ZoneInput, outdoor_at, plan, project_passive
 from .rules import Rule, SensorPresence, WeeklyBlocks, presence_active, resolve_band, rule_active
 from .review import NightRecorder, ZoneSample, suggestions, summarise
@@ -185,6 +185,7 @@ class DriftController:
         self._solar_low_since: datetime | None = None  # when the spare solar fell below the pre-cool stop level
         self._zone_open_since: dict[str, datetime] = {}  # tier 2 run-cap clocks (IDEAS 16)
         self._zone_capped_until: dict[str, datetime] = {}
+        self.active_log = ActiveRateLog()  # IDEAS 26: record only, never read by the planner
         self._t1_sensor_down_since: datetime | None = None
         self._last_control: datetime | None = None
         self.bootstrap_info: dict | None = None
@@ -273,6 +274,7 @@ class DriftController:
                 if t is not None:
                     attr[zid] = dt_util.as_local(t)
         self.running_precool = bool(data.get("running_precool", False)) and self.run_is_ours
+        self.active_log = ActiveRateLog.from_dict(data.get("active_log"))
         if main is None or main.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             # A restart isn't an outage: the entity just isn't loaded yet. Wait for its first
             # state instead of starting the "recently back" grace that would resend a person's change.
@@ -457,6 +459,7 @@ class DriftController:
                 "running_precool": self.running_precool,
                 "zone_open_since": {k: v.isoformat() for k, v in self._zone_open_since.items()},
                 "zone_capped_until": {k: v.isoformat() for k, v in self._zone_capped_until.items()},
+                "active_log": self.active_log.to_dict(),
             }
         )
 
@@ -993,6 +996,19 @@ class DriftController:
             self.door_closed(z) if has_door else None,
         )
 
+    # ------------------------------------------------------------------ fan and airflow context (IDEAS 26, record only)
+    def fan_mode(self) -> str | None:
+        st = self.hass.states.get(self.cfg[CONF_MAIN_CLIMATE])
+        return st.attributes.get("fan_mode") if st else None
+
+    def open_zone_count(self) -> int:
+        return sum(1 for z in self.zones if (st := self.hass.states.get(z.climate_id)) is not None and st.state != "off")
+
+    def vent_pct(self, z: Zone) -> float | None:
+        """The zone's damper opening, from the MyAir `sensor.<zone>_vent` next to its climate entity (None if absent)."""
+        st = self.hass.states.get("sensor." + z.climate_id.split(".", 1)[1] + "_vent")
+        return _f(st) if st is not None else None
+
     # ------------------------------------------------------------------ learning (every control cycle)
     def _learn(self, now: datetime) -> None:
         since_stop = (now - self.last_stop) if self.last_stop else timedelta(days=1)
@@ -1027,6 +1043,8 @@ class DriftController:
                         needs = tgt is not None and (temp0 > tgt + 0.3 if self.ac_mode_actual == "cool" else temp0 < tgt - 0.3)
                         if zone_open and needs and self.ac_since and now - self.ac_since > timedelta(minutes=10):
                             m.update_active(self.ac_mode_actual, observed, passive)
+                            sample = passive - observed if self.ac_mode_actual == "cool" else observed - passive
+                            self.active_log.add(self.ac_mode_actual, self.fan_mode(), self.open_zone_count(), sample)
             z.prev = (now, temp)
         self._last_learn_mode = self.ac_mode_actual
 

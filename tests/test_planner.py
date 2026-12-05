@@ -984,3 +984,49 @@ def test_review_flags_the_nursery_open_for_a_run_that_is_not_for_it_and_the_tier
     assert d.zone_commands["nursery"].on and not d.tier1_unneeded
     # a pre-cool is for her
     assert not plan(mk(DAYTIME, zones(22.3, 22.0, 16.0), FLAT, 20.0)).precool
+
+
+def test_precool_yields_to_a_due_tier_two_need():
+    """A running pre-cool ignored Master however overdue it was; once its need is due the run is ordinary."""
+    now, f = _hot_day()
+    now = now.replace(hour=16, minute=30)
+    d = _running_precool(now, f, nursery=24.3, master=27.5, surplus=4000)
+    assert d.action == "cool" and not d.precool, d.reason
+    assert d.zone_commands["master"].on
+    # not due yet (Master cool): the pre-cool stays tier 1 only
+    d = _running_precool(now, f, nursery=24.3, master=22.0, surplus=4000)
+    assert d.precool and not d.zone_commands["master"].on
+
+
+# ------------------------------------------------------------------ IDEAS 26: record-only fan/airflow log
+def test_active_rate_log_keeps_a_running_mean_per_fan_and_zone_count():
+    from sc.model import ActiveRateLog
+
+    log = ActiveRateLog()
+    for s in (2.0, 4.0):
+        log.add("cool", "medium", 4, s)
+    log.add("cool", "high", 4, 6.0)
+    log.add("heat", None, 3, 1.0)
+    assert log.summary()["cool|medium|4"] == {"n": 2, "mean": 3.0}
+    assert log.summary()["cool|high|4"] == {"n": 1, "mean": 6.0}
+    assert "heat|unknown|3" in log.summary()
+
+
+def test_active_rate_log_ignores_samples_outside_the_learning_window():
+    from sc.model import ActiveRateLog
+
+    log = ActiveRateLog()
+    for s in (0.1, -1.0, 12.5):
+        log.add("cool", "medium", 4, s)
+    assert log.summary() == {}
+
+
+def test_active_rate_log_round_trips_and_survives_damaged_storage():
+    from sc.model import ActiveRateLog
+
+    log = ActiveRateLog()
+    log.add("cool", "high", 5, 3.0)
+    again = ActiveRateLog.from_dict(log.to_dict())
+    assert again.summary() == log.summary()
+    assert ActiveRateLog.from_dict(None).summary() == {}  # a store from an older version
+    assert ActiveRateLog.from_dict({"cool|high|5": "junk", "x": [2, 1.5]}).summary() == {"x": {"n": 2, "mean": 1.5}}
