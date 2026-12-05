@@ -11,7 +11,7 @@
   own sensor in each zone, but Drift judges a zone that has a room sensor on that one. With a 24.0 target a
   setpoint of 24 held the AC's sensor at 24 and throttled while the room sensor sat 0.1–0.5 °C warmer, so a
   pre-cool ran about three hours and never finished. For cooling the setpoint is now lowered by how much the
-  room reads above the AC's sensor (up to 2 °C), and for heating raised by how much it reads below. Drift still
+  room reads above the AC's sensor (up to 2 °C), and for heating raised by how much it reads below. A gap under 0.15 °C is ignored, so sensor noise doesn't flip the setpoint a degree. Drift still
   ends the run itself at its own target. A zone without a room sensor is unchanged. Switch it off with "Lower the
   zone setpoint by how much a room sensor reads above the AC's own sensor" in Configure → Tuning.
 - MyZone (the zone the AC thermostats on) is now chosen from the zones the run is for when one of them is still

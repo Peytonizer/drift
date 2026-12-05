@@ -1053,6 +1053,12 @@ def test_setpoint_allows_for_a_room_sensor_reading_warmer_than_the_ac_sensor():
     assert _nursery_sp(24.3, 24.1, setpoint_offset_comp=False) == 24.0
 
 
+def test_setpoint_offset_ignores_a_gap_under_the_deadband():
+    assert _nursery_sp(24.1, 24.0) == 24.0  # 0.1: noise, unchanged
+    assert _nursery_sp(24.2, 24.0) == 23.0  # 0.2: shifted
+    assert _nursery_sp(23.9, 24.0) == 24.0  # AC reads warmer: never raises a cool setpoint
+
+
 def test_setpoint_offset_leaves_a_half_degree_target_alone_and_is_capped():
     from sc.planner import _setpoint_for
 

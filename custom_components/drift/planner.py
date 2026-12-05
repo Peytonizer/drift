@@ -434,7 +434,9 @@ def _setpoint_for(inp: PlanInput, mode: str, target: float, zone: ZoneInput | No
     shift = 0.0
     if inp.settings.setpoint_offset_comp and zone is not None and zone.room_sensor and zone.temp is not None and zone.ac_temp is not None:
         gap = zone.temp - zone.ac_temp if mode == "cool" else zone.ac_temp - zone.temp
-        shift = min(max(gap, 0.0), 2.0)
+        # A gap under 0.15 C is sensor noise: with a whole-degree target it would flip the setpoint a degree
+        # every cycle as the gap flickers between 0.0 and 0.1.
+        shift = min(gap, 2.0) if gap >= 0.15 - 1e-9 else 0.0
     # 1e-6 absorbs float error: a target of 23.0 must stay 23, not become 22 or 24
     sp = math.floor(target - shift + 1e-6) if mode == "cool" else math.ceil(target + shift - 1e-6)
     return float(min(max(sp, inp.min_setpoint), inp.max_setpoint))
