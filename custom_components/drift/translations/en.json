@@ -92,6 +92,8 @@
           "min_open_zones": "Minimum open zones while running",
           "tier1_gate": "Open the tier 1 room only when it needs it (off = always open)",
           "tier1_margin_c": "…or when it is within this of its band edge",
+          "precool_yields_tier2": "A solar pre-cool ends when a tier 2 room needs cooling (off = the pre-cool keeps going)",
+          "setpoint_offset_comp": "Lower the zone setpoint by how much a room sensor reads above the AC's own sensor",
           "override_minutes": "Pause after a manual change",
           "allow_cooling": "Allow cooling",
           "allow_heating": "Allow heating",

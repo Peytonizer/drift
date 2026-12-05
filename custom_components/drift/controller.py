@@ -29,6 +29,8 @@ from .const import (
     CONF_MAIN_CLIMATE,
     CONF_MIN_OFF,
     CONF_MIN_OPEN_ZONES,
+    CONF_PRECOOL_YIELDS_TIER2,
+    CONF_SETPOINT_OFFSET,
     CONF_TIER1_GATE,
     CONF_TIER1_MARGIN,
     CONF_MIN_RUN,
@@ -655,6 +657,15 @@ class DriftController:
             self.presence_now[r.rule_id] = presence_active(r, now, sensors)
 
     # ------------------------------------------------------------------ readings
+    def ac_zone_temp(self, z: Zone) -> float | None:
+        """The zone's own AC sensor reading: what MyAir thermostats on, whatever Drift uses for the room."""
+        st = self.hass.states.get(z.climate_id)
+        v = st.attributes.get("current_temperature") if st else None
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+
     def zone_temp(self, z: Zone) -> float | None:
         if z.sensor_id:
             v = _f(self.hass.states.get(z.sensor_id))
@@ -994,6 +1005,8 @@ class DriftController:
             z.constant,
             self.door_models.get(z.climate_id) if has_door else None,
             self.door_closed(z) if has_door else None,
+            self.ac_zone_temp(z),
+            z.sensor_id is not None and _f(self.hass.states.get(z.sensor_id)) is not None,
         )
 
     # ------------------------------------------------------------------ fan and airflow context (IDEAS 26, record only)
@@ -1109,6 +1122,8 @@ class DriftController:
             min_open_zones=int(c[CONF_MIN_OPEN_ZONES]),
             tier1_gate=bool(c.get(CONF_TIER1_GATE, True)),
             tier1_margin_c=float(c.get(CONF_TIER1_MARGIN, 1.0)),
+            precool_yields_tier2=bool(c.get(CONF_PRECOOL_YIELDS_TIER2, True)),
+            setpoint_offset_comp=bool(c.get(CONF_SETPOINT_OFFSET, True)),
             precool_enabled=self.precool_enabled,
             precool_start_hour=int(c[CONF_PRECOOL_START_HOUR]),
             precool_min_outdoor=float(c[CONF_PRECOOL_MIN_OUTDOOR]),

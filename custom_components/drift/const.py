@@ -46,6 +46,8 @@ CONF_OVERRIDE_MINUTES = "override_minutes"
 CONF_MIN_OPEN_ZONES = "min_open_zones"
 CONF_TIER1_GATE = "tier1_gate"
 CONF_TIER1_MARGIN = "tier1_margin_c"
+CONF_PRECOOL_YIELDS_TIER2 = "precool_yields_tier2"
+CONF_SETPOINT_OFFSET = "setpoint_offset_comp"
 CONF_PRECOOL_MIN_SURPLUS = "precool_min_surplus_w"
 CONF_PRECOOL_MIN_OUTDOOR = "precool_min_outdoor_c"
 CONF_PRECOOL_START_HOUR = "precool_start_hour"
@@ -74,6 +76,8 @@ DEFAULTS = {
     CONF_MIN_OPEN_ZONES: 3,
     CONF_TIER1_GATE: True,
     CONF_TIER1_MARGIN: 1.0,
+    CONF_PRECOOL_YIELDS_TIER2: True,
+    CONF_SETPOINT_OFFSET: True,
     CONF_PRECOOL_MIN_SURPLUS: 2500,
     CONF_PRECOOL_MIN_OUTDOOR: 28.0,
     CONF_PRECOOL_START_HOUR: 13,

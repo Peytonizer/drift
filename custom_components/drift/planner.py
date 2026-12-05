@@ -35,6 +35,10 @@ class ZoneInput:
     # sensor is unavailable, which falls back to the blended model.
     door: DoorModels | None = None
     door_closed: bool | None = None
+    # The zone's own AC sensor, which MyAir thermostats on. Only meaningful (and only used) when `temp` comes
+    # from a separate room sensor, which reads warmer or cooler than the AC's sensor.
+    ac_temp: float | None = None
+    room_sensor: bool = False
 
 
 @dataclass
@@ -60,6 +64,8 @@ class Settings:
     recovery_minutes: int = 45
     hard_margin_c: float = 1.0
     min_open_zones: int = 3
+    precool_yields_tier2: bool = True  # a due tier 2 need ends a pre-cool's tier-1-only status
+    setpoint_offset_comp: bool = True  # send a setpoint that allows for a room sensor reading off the AC's sensor
     tier1_gate: bool = True  # open the tier 1 room only when a run is for it, or it is near its band edge
     tier1_margin_c: float = 1.0  # "near": within this of the band edge the run is working against
     precool_enabled: bool = True
@@ -415,10 +421,20 @@ def _target(inp: PlanInput, zone: ZoneInput, mode: str, precool: bool) -> float:
     return _depth_target(inp, zone, mode, precool)
 
 
-def _setpoint_for(inp: PlanInput, mode: str, target: float) -> float:
-    """The whole-degree setpoint to send: the stronger way, so the AC never stops before Drift."""
+def _setpoint_for(inp: PlanInput, mode: str, target: float, zone: ZoneInput | None = None) -> float:
+    """The whole-degree setpoint to send: the stronger way, so the AC never stops before Drift.
+
+    MyAir thermostats on the zone's own sensor, but Drift judges a zone with a room sensor on that
+    sensor. If the room reads 0.3 C above the AC's sensor, a setpoint of 24 for a 24.0 target holds
+    the AC's sensor at 24 and throttles while the room never gets there (seen live for three hours),
+    so the setpoint allows for the gap, up to 2 C. Drift still ends the run at its own target.
+    """
+    shift = 0.0
+    if inp.settings.setpoint_offset_comp and zone is not None and zone.room_sensor and zone.temp is not None and zone.ac_temp is not None:
+        gap = zone.temp - zone.ac_temp if mode == "cool" else zone.ac_temp - zone.temp
+        shift = min(max(gap, 0.0), 2.0)
     # 1e-6 absorbs float error: a target of 23.0 must stay 23, not become 22 or 24
-    sp = math.floor(target + 1e-6) if mode == "cool" else math.ceil(target - 1e-6)
+    sp = math.floor(target - shift + 1e-6) if mode == "cool" else math.ceil(target + shift - 1e-6)
     return float(min(max(sp, inp.min_setpoint), inp.max_setpoint))
 
 
@@ -461,7 +477,7 @@ def _zone_commands(
             on = False if precool else (z.temp > target if mode == "cool" else z.temp < target)
         else:  # tier 3: piggyback only when drifting towards the edge of its band
             on = z.temp > hi - 1.0 if mode == "cool" else z.temp < lo + 1.0
-        cmds[z.zone_id] = ZoneCommand(on, _setpoint_for(inp, mode, target), target)
+        cmds[z.zone_id] = ZoneCommand(on, _setpoint_for(inp, mode, target, z), target)
     # protect the ductwork: keep a minimum number of zones open
     open_count = sum(1 for c in cmds.values() if c.on)
     if open_count < s.min_open_zones:
@@ -476,10 +492,17 @@ def _zone_commands(
         (z for z in zones if cmds[z.zone_id].on),
         key=lambda z: z.tier,
     )
-    for z in candidates:
-        tgt = cmds[z.zone_id].target
-        if (mode == "cool" and z.temp > tgt) or (mode == "heat" and z.temp < tgt):
-            driver = z.zone_id
+    # The run is for the zones in `needing`, so one of them drives MyAir when it is still short of its
+    # target: the AC thermostats on the driver's sensor, and a zone that is merely open (a filler, or a
+    # tier 1 room that isn't needing) would hold it at its own setpoint while the run's rooms wait.
+    # (A tier 1 room past the hard limit also counts: the run has to serve it first.)
+    for pool in ([z for z in candidates if z.zone_id in needing or (z.tier == 1 and _hard_violation(inp, z, mode))], candidates):
+        for z in pool:
+            tgt = cmds[z.zone_id].target
+            if (mode == "cool" and z.temp > tgt) or (mode == "heat" and z.temp < tgt):
+                driver = z.zone_id
+                break
+        if driver is not None:
             break
     if driver is None and candidates:
         driver = candidates[0].zone_id
@@ -566,7 +589,7 @@ def plan(inp: PlanInput) -> Decision:
         # A tier 2 need that is already due also ends the pre-cool's special status: it ignores every room
         # but tier 1, so a hot tier 2 room whose latest start has passed would otherwise wait for the tier 1 room
         # to reach its pre-cool target, which can take hours on a hot afternoon (seen live: about three hours).
-        tier2_due = any(n.mode == mode and n.tier == 2 for n in due)
+        tier2_due = s.precool_yields_tier2 and any(n.mode == mode and n.tier == 2 for n in due)
         precool_run = precool and not ((precool_ending and needed_now) or tier2_due)
         # zones still above/below their target (the reason we're running)
         unsatisfied = []

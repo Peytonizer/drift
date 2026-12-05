@@ -7,6 +7,18 @@
   due waited (on a hot afternoon it ran about three hours with the tier 2 room shut and warming). Now a due
   tier 2 need ends the pre-cool's special status: the run carries on as an ordinary run and that room opens.
   A tier 2 room in its run-cap cool-down still doesn't count.
+- The zone setpoint now allows for a room sensor that reads off the AC's own sensor. MyAir thermostats on its
+  own sensor in each zone, but Drift judges a zone that has a room sensor on that one. With a 24.0 target a
+  setpoint of 24 held the AC's sensor at 24 and throttled while the room sensor sat 0.1–0.5 °C warmer, so a
+  pre-cool ran about three hours and never finished. For cooling the setpoint is now lowered by how much the
+  room reads above the AC's sensor (up to 2 °C), and for heating raised by how much it reads below. Drift still
+  ends the run itself at its own target. A zone without a room sensor is unchanged. Switch it off with "Lower the
+  zone setpoint by how much a room sensor reads above the AC's own sensor" in Configure → Tuning.
+- MyZone (the zone the AC thermostats on) is now chosen from the zones the run is for when one of them is still
+  short of its target, not just the highest-priority open zone, so an open filler room or a tier 1 room that
+  isn't needing the run no longer holds the AC at its own setpoint. A tier 1 room past the hard limit still drives.
+- New option "A solar pre-cool ends when a tier 2 room needs cooling" (Configure → Tuning, on by default).
+  Switch it off to get the old behaviour with no restart.
 - Record-only airflow log. `sensor.drift_status` gains `fan_mode`, `open_zones`, `vents` (each zone's
   damper opening, when its vent sensor exists) and `active_rates`: the running mean of the active cooling and
   heating sample by zone, fan mode and number of open zones, kept in Drift's store. Nothing reads it to plan; it is

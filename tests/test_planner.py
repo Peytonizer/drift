@@ -1030,3 +1030,62 @@ def test_active_rate_log_round_trips_and_survives_damaged_storage():
     assert again.summary() == log.summary()
     assert ActiveRateLog.from_dict(None).summary() == {}  # a store from an older version
     assert ActiveRateLog.from_dict({"z1|cool|high|5": "junk", "x": [2, 1.5]}).summary() == {"x": {"n": 2, "mean": 1.5}}
+
+
+# ------------------------------------------------------------------ setpoint offset for a room sensor, MyZone, pre-cool yield
+def _with_ac_temp(zs, zone_id, ac_temp, room_sensor=True):
+    from dataclasses import replace as rep
+
+    return [rep(z, ac_temp=ac_temp, room_sensor=room_sensor) if z.zone_id == zone_id else z for z in zs]
+
+
+def _nursery_sp(room, ac, target_inp_kw=None, mode="cool", **kw):
+    from sc.planner import _setpoint_for
+
+    zs = _with_ac_temp(zones(room, 24.0), "nursery", ac, **(target_inp_kw or {}))
+    inp = mk(DAYTIME, zs, FLAT, 30.0, **kw)
+    return _setpoint_for(inp, mode, 24.0 if mode == "cool" else 22.0, zs[0])
+
+
+def test_setpoint_allows_for_a_room_sensor_reading_warmer_than_the_ac_sensor():
+    """5 Dec: target 24.0, room 24.3, AC sensor 24.1: a setpoint of 24 held the AC's sensor at 24 for three hours."""
+    assert _nursery_sp(24.3, 24.1) == 23.0
+    assert _nursery_sp(24.3, 24.1, setpoint_offset_comp=False) == 24.0
+
+
+def test_setpoint_offset_leaves_a_half_degree_target_alone_and_is_capped():
+    from sc.planner import _setpoint_for
+
+    zs = _with_ac_temp(zones(23.0, 24.0), "nursery", 22.7)
+    inp = mk(DAYTIME, zs, FLAT, 30.0)
+    assert _setpoint_for(inp, "cool", 22.5, zs[0]) == 22.0  # 22.5 - 0.3 floors to 22, same as without the offset
+    zs = _with_ac_temp(zones(30.0, 24.0), "nursery", 20.0)  # a 10 C gap is capped at 2
+    assert _setpoint_for(mk(DAYTIME, zs, FLAT, 30.0), "cool", 24.0, zs[0]) == 22.0
+
+
+def test_setpoint_offset_heat_mirror_and_no_room_sensor_or_ac_temp():
+    from sc.planner import _setpoint_for
+
+    zs = _with_ac_temp(zones(21.7, 24.0), "nursery", 21.9)  # AC reads 0.2 warmer than the room: heat harder
+    assert _setpoint_for(mk(DAYTIME, zs, FLAT, 5.0), "heat", 22.0, zs[0]) == 23.0
+    zs = _with_ac_temp(zones(24.3, 24.0), "nursery", 24.1, room_sensor=False)
+    assert _setpoint_for(mk(DAYTIME, zs, FLAT, 30.0), "cool", 24.0, zs[0]) == 24.0  # no room sensor: unchanged
+    zs = zones(24.3, 24.0)  # no ac_temp
+    assert _setpoint_for(mk(DAYTIME, zs, FLAT, 30.0), "cool", 24.0, zs[0]) == 24.0
+    zs = _with_ac_temp(zones(24.0, 24.0), "nursery", 24.3)  # room cooler than the AC sensor: never raise the setpoint
+    assert _setpoint_for(mk(DAYTIME, zs, FLAT, 30.0), "cool", 24.0, zs[0]) == 24.0
+
+
+def test_myzone_is_a_zone_the_run_is_for_not_a_zone_that_is_merely_open():
+    inp = mk(DAYTIME, zones(25.5, 26.5, 23.0), FLAT, 30.0)  # nursery within a degree of the band top: the gate opens it
+    cmds, myzone = _zone_commands(inp, "cool", False, {"master"})
+    assert cmds["nursery"].on and myzone == "master"  # nursery is open but the run isn't for it
+    cmds, myzone = _zone_commands(inp, "cool", False, {"nursery", "master"})
+    assert myzone == "nursery"  # an ordinary tier 1 need still makes it the driver
+
+
+def test_precool_yields_only_when_the_option_is_on():
+    now, f = _hot_day()
+    now = now.replace(hour=16, minute=30)
+    d = _running_precool(now, f, nursery=24.3, master=27.5, surplus=4000, precool_yields_tier2=False)
+    assert d.precool and not d.zone_commands["master"].on
