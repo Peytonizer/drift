@@ -1169,6 +1169,7 @@ class DriftController:
                 ac_since=self.ac_since,
                 last_stop=self.last_stop,
                 running_precool=self.running_precool,
+                prev_driver=self.decision.myzone if self.decision else None,
                 solar_surplus_w=surplus,
                 capped_zones=capped,
                 solar_low_min=(now - self._solar_low_since).total_seconds() / 60 if self._solar_low_since else 0.0,

@@ -107,6 +107,8 @@ class PlanInput:
     ac_since: datetime | None  # when current ac_mode began
     last_stop: datetime | None
     running_precool: bool = False
+    # The MyZone the last cycle chose (the controller supplies it), so a run's driver doesn't flip every cycle
+    prev_driver: str | None = None
     solar_surplus_w: float | None = None  # export available if AC were off
     solar_low_min: float = 0.0  # minutes the surplus has stayed below the pre-cool stop level
     # Zones that hit their run cap and are in the cool-down (the controller keeps the clocks)
@@ -454,7 +456,8 @@ def _tier1_open(inp: PlanInput, zone: ZoneInput, mode: str, precool: bool, needi
 
 
 def _zone_commands(
-    inp: PlanInput, mode: str, precool: bool, needing: set[str], capped: frozenset[str] = frozenset()
+    inp: PlanInput, mode: str, precool: bool, needing: set[str], capped: frozenset[str] = frozenset(),
+    due: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, ZoneCommand], str | None]:
     s = inp.settings
     cmds: dict[str, ZoneCommand] = {}
@@ -496,6 +499,23 @@ def _zone_commands(
     # target: the AC thermostats on the driver's sensor, and a zone that is merely open (a filler, or a
     # tier 1 room that isn't needing) would hold it at its own setpoint while the run's rooms wait.
     # (A tier 1 room past the hard limit also counts: the run has to serve it first.)
+    # Hysteresis: the driver of the last cycle keeps the job while it is still short of its target. Without it
+    # a tier 1 room hovering at its own target (24.1, 23.9, 24.1) takes the job and gives it back every cycle,
+    # and each of its spells sets the AC to a setpoint its own sensor already meets, so the run stalls.
+    # A tier 1 room takes over only when it is clearly past its target, has a need that is due, or is past the hard limit.
+    prev = inp.prev_driver
+    prev_z = next((z for z in candidates if z.zone_id == prev), None)
+    if prev_z is not None and prev in needing:
+        def short(z, margin=0.0):
+            tgt = cmds[z.zone_id].target
+            return z.temp > tgt + margin if mode == "cool" else z.temp < tgt - margin
+        t1_takes_over = any(
+            z.tier == 1 and z.zone_id != prev
+            and (short(z, s.tolerance_c) or z.zone_id in due or _hard_violation(inp, z, mode))
+            for z in candidates
+        )
+        if short(prev_z) and not t1_takes_over:
+            return cmds, prev
     for pool in ([z for z in candidates if z.zone_id in needing or (z.tier == 1 and _hard_violation(inp, z, mode))], candidates):
         for z in pool:
             tgt = cmds[z.zone_id].target
@@ -553,7 +573,9 @@ def plan(inp: PlanInput) -> Decision:
         if action in ("cool", "heat"):
             # a pre-cool opens the tier 1 room (and whatever the ductwork needs), not every room with a later need
             needing = {n.zone_id for n in needs if n.mode == action and (n.tier == 1 or not precool)}
-            d.zone_commands, d.myzone = _zone_commands(inp, action, precool, needing, capped)
+            due_ids = frozenset(n.zone_id for n in due if n.mode == action)
+            cmd_inp = inp if inp.ac_mode == action else replace(inp, prev_driver=None)  # only a run in progress has a driver to keep
+            d.zone_commands, d.myzone = _zone_commands(cmd_inp, action, precool, needing, capped, due_ids)
             d.driver_zone = d.myzone
             t1 = next((z for z in inp.zones if z.tier == 1), None)
             if t1 and d.zone_commands.get(t1.zone_id) and d.zone_commands[t1.zone_id].on and not precool:

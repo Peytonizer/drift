@@ -1089,3 +1089,32 @@ def test_precool_yields_only_when_the_option_is_on():
     now = now.replace(hour=16, minute=30)
     d = _running_precool(now, f, nursery=24.3, master=27.5, surplus=4000, precool_yields_tier2=False)
     assert d.precool and not d.zone_commands["master"].on
+
+
+def _driver(nursery, prev, due=frozenset(), needing=frozenset({"nursery", "master"}), master=27.0):
+    inp = mk(DAYTIME, zones(nursery, master, 23.0), FLAT, 30.0, ac_mode="cool")
+    inp.prev_driver = prev
+    cmds, myzone = _zone_commands(inp, "cool", False, set(needing), frozenset(), due)
+    return cmds, myzone
+
+
+def test_myzone_stays_with_the_driver_while_tier_1_hovers_at_its_target():
+    tgt = _driver(25.0, None)[0]["nursery"].target
+    # without a previous driver the room just past its target takes the job, then gives it back
+    assert _driver(tgt + 0.1, None)[1] == "nursery" and _driver(tgt - 0.1, None)[1] == "master"
+    # with Master holding it, the room hovering around its target never takes it
+    for t in (tgt + 0.1, tgt - 0.1, tgt + 0.1, tgt + 0.3):
+        assert _driver(t, "master")[1] == "master"
+
+
+def test_tier_1_takes_the_driver_back_when_clearly_over_due_or_past_the_hard_limit():
+    tgt = _driver(25.0, None)[0]["nursery"].target
+    assert _driver(tgt + 0.5, "master")[1] == "nursery"  # more than the tolerance over
+    assert _driver(tgt + 0.1, "master", due=frozenset({"nursery"}))[1] == "nursery"  # its own need is due
+
+
+def test_driver_hysteresis_lets_go_once_the_driver_is_at_its_target():
+    cmds, _ = _driver(25.0, None)
+    mt = cmds["master"].target
+    # Master reached its target: the job moves on rather than sticking to a zone that is done
+    assert _driver(_driver(25.0, None)[0]["nursery"].target + 0.1, "master", master=mt - 0.1)[1] == "nursery"

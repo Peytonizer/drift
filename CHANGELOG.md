@@ -17,6 +17,10 @@
 - MyZone (the zone the AC thermostats on) is now chosen from the zones the run is for when one of them is still
   short of its target, not just the highest-priority open zone, so an open filler room or a tier 1 room that
   isn't needing the run no longer holds the AC at its own setpoint. A tier 1 room past the hard limit still drives.
+  The driver also keeps the job while it is still short of its target: a tier 1 room hovering at its own target
+  (24.1, 23.9, 24.1) used to take it and give it back every cycle, so the main unit's setpoint flipped and the run
+  stalled. A tier 1 room takes over only when it is more than the tolerance past its target, has a need that is
+  due, or is past the hard limit.
 - New option "A solar pre-cool ends when a tier 2 room needs cooling" (Configure → Tuning, on by default).
   Switch it off to get the old behaviour with no restart.
 - Record-only airflow log. `sensor.drift_status` gains `fan_mode`, `open_zones`, `vents` (each zone's
