@@ -34,6 +34,9 @@ def _door_label(closed: bool | None) -> str:
 
 class StatusSensor(DriftEntity, SensorEntity):
     _attr_icon = "mdi:home-thermometer"
+    # Written every minute, so the airflow blobs stay out of the recorder: the fan mode and each vent are
+    # recorded on their own entities already, and the running rates live in Drift's store.
+    _unrecorded_attributes = frozenset({"vents", "active_rates"})
 
     def __init__(self, c):
         super().__init__(c, "status", "Status")

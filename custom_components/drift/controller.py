@@ -1044,7 +1044,7 @@ class DriftController:
                         if zone_open and needs and self.ac_since and now - self.ac_since > timedelta(minutes=10):
                             m.update_active(self.ac_mode_actual, observed, passive)
                             sample = passive - observed if self.ac_mode_actual == "cool" else observed - passive
-                            self.active_log.add(self.ac_mode_actual, self.fan_mode(), self.open_zone_count(), sample)
+                            self.active_log.add(z.climate_id, self.ac_mode_actual, self.fan_mode(), self.open_zone_count(), sample)
             z.prev = (now, temp)
         self._last_learn_mode = self.ac_mode_actual
 

@@ -9,7 +9,7 @@
   A tier 2 room in its run-cap cool-down still doesn't count.
 - Record-only airflow log. `sensor.drift_status` gains `fan_mode`, `open_zones`, `vents` (each zone's
   damper opening, when its vent sensor exists) and `active_rates`: the running mean of the active cooling and
-  heating sample by fan mode and number of open zones, kept in Drift's store. Nothing reads it to plan; it is
+  heating sample by zone, fan mode and number of open zones, kept in Drift's store. Nothing reads it to plan; it is
   there to show whether fan speed or airflow sharing changes the real rate before the model is taught about it.
 
 ## 1.1.0 — 2026-11-29

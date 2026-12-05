@@ -1004,12 +1004,12 @@ def test_active_rate_log_keeps_a_running_mean_per_fan_and_zone_count():
 
     log = ActiveRateLog()
     for s in (2.0, 4.0):
-        log.add("cool", "medium", 4, s)
-    log.add("cool", "high", 4, 6.0)
-    log.add("heat", None, 3, 1.0)
-    assert log.summary()["cool|medium|4"] == {"n": 2, "mean": 3.0}
-    assert log.summary()["cool|high|4"] == {"n": 1, "mean": 6.0}
-    assert "heat|unknown|3" in log.summary()
+        log.add("z1", "cool", "medium", 4, s)
+    log.add("z2", "cool", "high", 4, 6.0)
+    log.add("z1", "heat", None, 3, 1.0)
+    assert log.summary()["z1|cool|medium|4"] == {"n": 2, "mean": 3.0}
+    assert log.summary()["z2|cool|high|4"] == {"n": 1, "mean": 6.0}
+    assert "z1|heat|unknown|3" in log.summary()
 
 
 def test_active_rate_log_ignores_samples_outside_the_learning_window():
@@ -1017,7 +1017,7 @@ def test_active_rate_log_ignores_samples_outside_the_learning_window():
 
     log = ActiveRateLog()
     for s in (0.1, -1.0, 12.5):
-        log.add("cool", "medium", 4, s)
+        log.add("z1", "cool", "medium", 4, s)
     assert log.summary() == {}
 
 
@@ -1025,8 +1025,8 @@ def test_active_rate_log_round_trips_and_survives_damaged_storage():
     from sc.model import ActiveRateLog
 
     log = ActiveRateLog()
-    log.add("cool", "high", 5, 3.0)
+    log.add("z1", "cool", "high", 5, 3.0)
     again = ActiveRateLog.from_dict(log.to_dict())
     assert again.summary() == log.summary()
     assert ActiveRateLog.from_dict(None).summary() == {}  # a store from an older version
-    assert ActiveRateLog.from_dict({"cool|high|5": "junk", "x": [2, 1.5]}).summary() == {"x": {"n": 2, "mean": 1.5}}
+    assert ActiveRateLog.from_dict({"z1|cool|high|5": "junk", "x": [2, 1.5]}).summary() == {"x": {"n": 2, "mean": 1.5}}

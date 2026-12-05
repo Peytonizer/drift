@@ -171,25 +171,27 @@ class DoorModels:
 
 @dataclass
 class ActiveRateLog:
-    """Running mean of the active cooling/heating sample, by AC fan mode and number of open zones (IDEAS 26).
+    """Running mean of the active cooling/heating sample, by zone, AC fan mode and number of open zones (IDEAS 26).
 
     Record-only: nothing reads it to plan. `ZoneModel.cool_rate`/`heat_rate` are scalar and not
     fan-aware; this log shows whether the fan mode or the airflow sharing moves the real rate before
     anyone teaches the model about it. Counts stay small (a handful of modes times zone counts).
     """
 
-    cells: dict[str, list[float]] = field(default_factory=dict)  # "cool|medium|4" -> [n, mean]
+    cells: dict[str, list[float]] = field(default_factory=dict)  # "climate.x|cool|medium|4" -> [n, mean]
 
     @staticmethod
-    def key(mode: str, fan: str | None, open_zones: int) -> str:
-        return f"{mode}|{fan or 'unknown'}|{open_zones}"
+    def key(zone: str, mode: str, fan: str | None, open_zones: int) -> str:
+        # per zone: each room has its own rate, so pooling zones would make the mean follow which rooms were open
+        return f"{zone}|{mode}|{fan or 'unknown'}|{open_zones}"
 
-    def add(self, mode: str, fan: str | None, open_zones: int, sample: float) -> None:
+    def add(self, zone: str, mode: str, fan: str | None, open_zones: int, sample: float) -> None:
         if not 0.2 < sample < 12:  # the same window update_active accepts
             return
-        n, mean = self.cells.get(self.key(mode, fan, open_zones), [0, 0.0])
+        k = self.key(zone, mode, fan, open_zones)
+        n, mean = self.cells.get(k, [0, 0.0])
         n += 1
-        self.cells[self.key(mode, fan, open_zones)] = [n, mean + (sample - mean) / n]
+        self.cells[k] = [n, mean + (sample - mean) / n]
 
     def summary(self) -> dict[str, dict[str, float]]:
         return {k: {"n": int(v[0]), "mean": round(v[1], 2)} for k, v in sorted(self.cells.items())}
