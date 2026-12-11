@@ -517,8 +517,22 @@ def test_merge_outdoor_history_prefers_observations_and_borrows_cloud():
     obs = [(t0 + timedelta(hours=4, minutes=5), 19.0), (t0 + timedelta(hours=6), None), (t0 + timedelta(hours=7), 18.5)]
     merged, since = merge_outdoor_history(weather, obs)
     assert since == (t0 + timedelta(hours=4, minutes=5)).isoformat()
-    assert [p[1] for p in merged] == [25.0] * 5 + [19.0, 18.5]  # model values only before the first observation
-    assert merged[5][2] == 84.0 and merged[6][2] == 87.0
+    # model values before the first observation, in the unavailable gap and after the last one lapses
+    assert [p[1] for p in merged] == [25.0] * 5 + [19.0, 25.0, 18.5, 25.0]
+    assert merged[5][2] == 84.0 and merged[7][2] == 87.0
+
+
+def test_merge_outdoor_history_drops_a_frozen_observation():
+    from sc.bootstrap import merge_outdoor_history
+
+    t0 = datetime(2026, 11, 13, 12, tzinfo=timezone.utc)
+    weather = [(t0 + timedelta(hours=h), 25.0 + h, 50.0) for h in range(12)]
+    # one value, recorded again hours later, then the sensor recovers
+    obs = [(t0, 19.0), (t0 + timedelta(hours=5), 19.0), (t0 + timedelta(hours=9, minutes=30), 18.0)]
+    merged, _ = merge_outdoor_history(weather, obs)
+    assert [(t - t0).total_seconds() / 3600 for t, _, _ in merged[:3]] == [0, 3, 4]
+    assert [v for _, v, _ in merged] == [19.0, 28.0, 29.0, 30.0, 31.0, 32.0, 33.0, 34.0, 18.0, 36.0]
+    assert [p[0] for p in merged] == sorted(p[0] for p in merged)
 
 
 # ---- slight but long excursions (2026-11-20: 24.3 °C at 17:22, back under 24 by about 20:00)

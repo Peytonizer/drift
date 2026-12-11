@@ -48,7 +48,7 @@ Then go to **Settings → Devices & services → Add integration → Drift**.
 | | Meter phase the AC is on | e.g. `…_ac_power_b` |
 | | Automations to pause | any existing AC automations it replaces |
 
-A weather entity's "current" temperature is usually a model estimate and can be several degrees out (a rainy evening is the classic case). With an outdoor sensor set, Drift uses its reading while it has reported in the last 90 minutes, carries the model's error into the forecast and fades it out over three hours, and falls back to the weather entity if the sensor goes quiet. `sensor.drift_status` → `outdoor_source` shows which one is in use.
+A weather entity's "current" temperature is usually a model estimate and can be several degrees out (a rainy evening is the classic case). With an outdoor sensor set, Drift uses its reading while it has reported in the last 90 minutes and changed in the last 3 hours (a source that fails upstream can keep repeating its last value), carries the model's error into the forecast and fades it out over three hours, and falls back to the weather entity if the sensor goes quiet or freezes. Relearning from history applies the same 3-hour limit. `sensor.drift_status` → `outdoor_source` shows which one is in use.
 
 If the main weather entity goes unavailable, Drift would otherwise plan on the last forecast it had. With a fallback weather entity set, it takes the hourly forecast from that instead until the main one returns, logs the switch once, and shows the one in use as `sensor.drift_status` → `forecast_source`. A fallback with no cloud cover (e.g. the Bureau of Meteorology's) borrows the cloud figures from the last forecast Drift held for the same hours, so a missing value doesn't read as a clear sky.
 

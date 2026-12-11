@@ -20,6 +20,10 @@ CONF_OUTDOOR_SENSOR = "outdoor_sensor"
 # A real observation older than this is ignored in favour of the weather entity's model value.
 # BoM AWS stations report every 30 min (sometimes 10), so 90 min allows two missed reports.
 OUTDOOR_SENSOR_MAX_AGE_MIN = 90
+# A source that fails upstream can keep re-reporting its last value, which passes the age check above.
+# Real air temperature moves by 0.1 °C far more often than this (the longest hold seen in a normal week
+# was 40 minutes), so a value that hasn't changed for this long is treated as frozen.
+OUTDOOR_SENSOR_MAX_UNCHANGED_MIN = 180
 # How long a model-vs-observation gap is carried into the forecast. Weather model errors are
 # mostly about timing (a front or rain band early or late), which rarely persists past a few hours.
 FORECAST_BIAS_FADE_H = 3.0

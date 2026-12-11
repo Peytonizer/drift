@@ -53,6 +53,7 @@ from .const import (
     CONF_TIER1_ZONE,
     FORECAST_BIAS_FADE_H,
     OUTDOOR_SENSOR_MAX_AGE_MIN,
+    OUTDOOR_SENSOR_MAX_UNCHANGED_MIN,
     CONF_TIER2_ZONES,
     CONF_TIER3_ZONES,
     CONF_CONSTANT_ZONES,
@@ -687,12 +688,18 @@ class DriftController:
         self.outdoor_source = self.cfg[CONF_WEATHER] if self.outdoor is not None else None
         # The weather entity's "current" temperature is a model value (met.no can sit 5°C off on a
         # rainy evening). A real observation wins while it is fresh; last_reported advances on every
-        # poll even when the value is unchanged, so an unchanged reading doesn't look stale.
+        # poll even when the value is unchanged, so an unchanged reading doesn't look stale. last_changed
+        # catches the other failure: polls that keep succeeding with the same old value.
         sid = self.cfg.get(CONF_OUTDOOR_SENSOR)
         if sid:
             obs = self.hass.states.get(sid)
             v = _f(obs)
-            if v is not None and dt_util.utcnow() - obs.last_reported <= timedelta(minutes=OUTDOOR_SENSOR_MAX_AGE_MIN):
+            now = dt_util.utcnow()
+            if (
+                v is not None
+                and now - obs.last_reported <= timedelta(minutes=OUTDOOR_SENSOR_MAX_AGE_MIN)
+                and now - obs.last_changed <= timedelta(minutes=OUTDOOR_SENSOR_MAX_UNCHANGED_MIN)
+            ):
                 self.outdoor = v
                 self.outdoor_source = sid
         c = st.attributes.get("cloud_coverage")

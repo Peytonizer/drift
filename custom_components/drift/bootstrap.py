@@ -17,6 +17,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .const import OUTDOOR_SENSOR_MAX_UNCHANGED_MIN
 from .model import ZoneModel, solar_factor
 
 STEP = timedelta(minutes=15)
@@ -57,18 +58,40 @@ def merge_outdoor_history(
 ) -> tuple[list[tuple[datetime, float, float | None]], str | None]:
     """Prefer real observations over the weather entity's model values for training.
 
-    The observation sensor usually starts recording later than the weather entity, so the
-    weather values are kept for the time before its first reading. Observations carry no cloud
-    cover, so each borrows the weather entity's cloud at that moment for the solar term.
+    An observation counts from when its value appeared until the next one, until the sensor
+    went unavailable (a None sample), or until it has held unchanged long enough to look
+    frozen, whichever comes first. The weather values fill everything else, including the
+    time before the first reading. Observations carry no cloud cover, so each borrows the
+    weather entity's cloud at that moment for the solar term.
     Returns the merged series and when observations start (ISO), or None if there were none.
     """
-    obs = sorted((t, v) for t, v in observed if v is not None)
-    if not obs:
+    samples = sorted(observed, key=lambda p: p[0])
+    # Repeats of a value don't restart its clock: a frozen source can record the same one again.
+    changes = [p for i, p in enumerate(samples) if i == 0 or p[1] != samples[i - 1][1]]
+    max_hold = timedelta(minutes=OUTDOOR_SENSOR_MAX_UNCHANGED_MIN)
+    spans = []
+    for i, (t, v) in enumerate(changes):
+        if v is None:
+            continue
+        nxt = changes[i + 1][0] if i + 1 < len(changes) else None
+        spans.append((t, v, min(nxt, t + max_hold) if nxt else t + max_hold))
+    if not spans:
         return weather, None
-    first = obs[0][0]
+
+    weather = sorted(weather, key=lambda p: p[0])
+    model = Series.from_points([(t, (v, c)) for t, v, c in weather])
     cloud = Series.from_points([(t, c) for t, _, c in weather if c is not None])
-    merged = [p for p in weather if p[0] < first] + [(t, v, cloud.at(t)) for t, v in obs]
-    return merged, first.isoformat()
+    merged = [p for p in weather if p[0] < spans[0][0]]
+    for i, (t, v, end) in enumerate(spans):
+        merged.append((t, v, cloud.at(t)))
+        nxt = spans[i + 1][0] if i + 1 < len(spans) else None
+        if nxt is not None and end >= nxt:
+            continue
+        # Hand back to the model value in force when the observation lapsed.
+        if (held := model.at(end)) is not None:
+            merged.append((end, *held))
+        merged += [p for p in weather if p[0] > end and (nxt is None or p[0] < nxt)]
+    return merged, spans[0][0].isoformat()
 
 
 def fit_from_history(

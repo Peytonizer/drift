@@ -373,6 +373,26 @@ async def test_outdoor_sensor_overrides_model_and_falls_back_when_stale(hass, fr
     assert ctrl.outdoor == 24.3
     assert ctrl.outdoor_source == "weather.home"
     assert ctrl.planning_forecast(dt_util.now()) is ctrl.forecast
+
+    # frozen upstream: the same value keeps being reported, so only its age since changing gives it away
+    attrs = {"device_class": "temperature", "unit_of_measurement": "°C"}
+    hass.states.async_set("sensor.bom_station_temp", "18.0", attrs)
+    for _ in range(2):
+        freezer.tick(timedelta(minutes=40))
+        hass.states.async_set("sensor.bom_station_temp", "18.0", attrs)
+    ctrl._read_weather()
+    assert ctrl.outdoor_source == "sensor.bom_station_temp"  # 80 min unchanged is normal
+    for _ in range(3):
+        freezer.tick(timedelta(minutes=40))
+        hass.states.async_set("sensor.bom_station_temp", "18.0", attrs)
+    ctrl._read_weather()
+    assert ctrl.outdoor == 24.3
+    assert ctrl.outdoor_source == "weather.home"
+
+    # a new value is trusted again straight away
+    hass.states.async_set("sensor.bom_station_temp", "18.1", attrs)
+    ctrl._read_weather()
+    assert ctrl.outdoor_source == "sensor.bom_station_temp"
     await hass.config_entries.async_unload(entry.entry_id)
 
 

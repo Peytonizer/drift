@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 — 2026-12-11
+
+- A frozen outdoor sensor is no longer trusted. The 90-minute check only caught a sensor that stopped
+  reporting. When the source behind it failed, the same value kept being reported and Drift planned and
+  learned from it for about two days. A reading must now also have changed within 3 hours, otherwise
+  the weather entity is used. A Home Assistant restart resets that clock.
+- *Relearn room models from history* applies the same limit: each observation counts for at most 3 hours,
+  and not past the sensor going unavailable, with the weather entity's values filling the gaps.
+
 ## 1.2.0 — 2026-12-06
 
 - A solar pre-cool no longer starves an overdue tier 2 room. A pre-cool opens the tier 1 room only, and
