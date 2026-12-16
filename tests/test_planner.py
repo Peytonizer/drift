@@ -1138,3 +1138,50 @@ def test_driver_hysteresis_lets_go_once_the_driver_is_at_its_target():
     mt = cmds["master"].target
     # Master reached its target: the job moves on rather than sticking to a zone that is done
     assert _driver(_driver(25.0, None)[0]["nursery"].target + 0.1, "master", master=mt - 0.1)[1] == "nursery"
+
+
+# ------------------------------------------------------------------ IDEAS 28: tier 3 rooms a run is for go to target
+from dataclasses import replace  # noqa: E402
+
+
+def _t3_run(temp, rule_band=True, mins=20, suspended=frozenset(), heat=False, **kw):
+    """An occupied tier 3 room (a comfort rule, day band 18-26, cool target 24.5 / heat target 19.5) mid-run."""
+    now = DAYTIME
+    out = 4.0 if heat else 36.0
+    f = [ForecastPoint(now + timedelta(hours=h), out, 0) for h in range(1, 8)]
+    zs = [replace(z, temp=temp, rule_band=rule_band) if z.zone_id == "lounge" else z for z in zones(22.0, 22.0, 22.0)]
+    inp = mk(now, zs, f, out, ac_mode="heat" if heat else "cool", ac_since=now - timedelta(minutes=mins), min_run_min=15, **kw)
+    return plan(replace(inp, run_is_ours=True, tier3_suspended=suspended))
+
+
+def test_tier3_run_for_an_occupied_room_goes_to_its_target_not_just_back_into_band():
+    """16 Dec: runs for a rule-band room ended at 23.9-24.4 against a 23.5 target, as soon as it was back in band."""
+    d = _t3_run(25.0)  # inside its 18-26 band, above target + 0.2
+    assert d.action == "cool" and "Lounge" in d.reason
+    assert _t3_run(24.6).action == "off"  # within 0.2 of the 24.5 target
+    # unchanged: the same room without a rule band ends at its band edge, as before
+    assert _t3_run(25.0, rule_band=False).action == "off"
+    assert _t3_run(26.5, rule_band=False).action == "cool"  # above the band top it still counts
+
+
+def test_tier3_run_to_target_option_off_reproduces_the_band_edge_rule():
+    assert _t3_run(25.0, tier3_run_to_target=False).action == "off"
+    assert _t3_run(26.5, tier3_run_to_target=False).action == "cool"
+
+
+def test_tier3_suspended_room_falls_back_to_the_band_edge_but_is_still_served_above_it():
+    sus = frozenset({"lounge"})
+    assert _t3_run(25.0, suspended=sus).action == "off"
+    assert _t3_run(26.5, suspended=sus).action == "cool"  # above its band top it is still served
+
+
+def test_tier3_heat_mirror():
+    assert _t3_run(19.0, heat=True).action == "heat"  # inside its band, below target - 0.2
+    assert _t3_run(19.4, heat=True).action == "off"
+    assert _t3_run(19.0, heat=True, tier3_run_to_target=False).action == "off"
+
+
+def test_tier1_and_2_rules_are_unchanged_by_the_tier3_option():
+    on = plan(mk(DAYTIME, zones(24.9, 24.9, 22.0), FLAT, 30.0, ac_mode="cool", ac_since=DAYTIME - timedelta(minutes=45), min_run_min=15))
+    off = plan(mk(DAYTIME, zones(24.9, 24.9, 22.0), FLAT, 30.0, ac_mode="cool", ac_since=DAYTIME - timedelta(minutes=45), min_run_min=15, tier3_run_to_target=False))
+    assert (on.action, on.reason) == (off.action, off.reason)

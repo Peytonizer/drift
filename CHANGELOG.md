@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- A run for an occupied tier 3 room now goes to that room's target. Tier 1 and 2 rooms keep a run alive until
+  they are within 0.2 °C of their target, but a tier 3 room only until it was back inside its band, so a run
+  started for a room with a comfort rule (a home office, say) stopped as soon as the room dropped under the top of
+  its band, well short of the target it was sent. With the 15-minute minimum run that gave a string of 20-minute
+  runs with the room drifting straight back up in between. Only a room whose current band comes from an active
+  comfort rule, and that the run is actually for, is treated this way. Rooms that merely piggyback on a run, and
+  rooms on the empty-room guard or an overnight band, end at their band edge as before.
+- A safeguard keeps a room that never gets there (a big room at a nearly closed vent) from holding the AC on: after
+  the tier 3 cap (45 minutes by default) of a run it goes back to ending at its band edge for the cool-down (30
+  minutes). Unlike the tier 2 cap, the room stays open and is still served while above its band.
+- New options in Configure → Tuning: "Run an occupied tier 3 room to its target" (on by default; off restores the
+  band-edge rule for every tier 3 room), "Tier 3 run-to-target cap" and "Tier 3 cool-down after that cap".
+
 ## 1.2.1 — 2026-12-11
 
 - A frozen outdoor sensor is no longer trusted. The 90-minute check only caught a sensor that stopped

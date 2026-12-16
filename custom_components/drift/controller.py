@@ -36,6 +36,9 @@ from .const import (
     CONF_MIN_RUN,
     CONF_TIER2_CAP,
     CONF_TIER2_COOLDOWN,
+    CONF_TIER3_CAP,
+    CONF_TIER3_COOLDOWN,
+    CONF_TIER3_RUN_TO_TARGET,
     CONF_MYZONE_SELECT,
     CONF_NOTIFY_SERVICE,
     CONF_NOTIFY_TIME,
@@ -188,6 +191,9 @@ class DriftController:
         self._solar_low_since: datetime | None = None  # when the spare solar fell below the pre-cool stop level
         self._zone_open_since: dict[str, datetime] = {}  # tier 2 run-cap clocks (IDEAS 16)
         self._zone_capped_until: dict[str, datetime] = {}
+        # IDEAS 28: the same clocks for tier 3 rooms that are being run to target (kept apart from tier 2's)
+        self._t3_open_since: dict[str, datetime] = {}
+        self._t3_suspended_until: dict[str, datetime] = {}
         self.active_log = ActiveRateLog()  # IDEAS 26: record only, never read by the planner
         self._t1_sensor_down_since: datetime | None = None
         self._last_control: datetime | None = None
@@ -271,7 +277,12 @@ class DriftController:
         # A restart must not reset the tier 2 run-cap clocks (a capped room would reopen at once) or
         # forget that the run in progress is a solar pre-cool (it would be judged by ordinary rules).
         known = {z.climate_id for z in self.zones}
-        for key, attr in (("zone_open_since", self._zone_open_since), ("zone_capped_until", self._zone_capped_until)):
+        for key, attr in (
+            ("zone_open_since", self._zone_open_since),
+            ("zone_capped_until", self._zone_capped_until),
+            ("t3_open_since", self._t3_open_since),
+            ("t3_suspended_until", self._t3_suspended_until),
+        ):
             for zid, iso in (data.get(key) or {}).items():
                 t = dt_util.parse_datetime(iso) if zid in known and iso else None
                 if t is not None:
@@ -462,6 +473,8 @@ class DriftController:
                 "running_precool": self.running_precool,
                 "zone_open_since": {k: v.isoformat() for k, v in self._zone_open_since.items()},
                 "zone_capped_until": {k: v.isoformat() for k, v in self._zone_capped_until.items()},
+                "t3_open_since": {k: v.isoformat() for k, v in self._t3_open_since.items()},
+                "t3_suspended_until": {k: v.isoformat() for k, v in self._t3_suspended_until.items()},
                 "active_log": self.active_log.to_dict(),
             }
         )
@@ -602,15 +615,25 @@ class DriftController:
     def tier_band(self, tier: int) -> tuple[float, float]:
         return self.bands[f"tier{tier}_min"], self.bands[f"tier{tier}_max"]
 
-    def band(self, zone: Zone, when: datetime) -> tuple[float, float]:
+    def _rule_bands(self, zone: Zone, when: datetime) -> list[tuple[float, float]]:
         in_win = self.in_window(when)
         now = dt_util.now()
-        rule_bands = [
+        return [
             self.tier_band(1) if r.band_mode == "tier1" else (r.min, r.max)
             for r in self.rules
             if zone.climate_id in r.zones
             and rule_active(r, when, now, in_win, self._schedules, self.presence_now)
         ]
+
+    def rule_band(self, zone: Zone, when: datetime) -> bool:
+        """Whether the zone's band right now comes from an active comfort rule (see resolve_band)."""
+        if self.in_window(when) and zone.tier in (1, 2):
+            return False  # the overnight tier band wins for these
+        return bool(self._rule_bands(zone, when))
+
+    def band(self, zone: Zone, when: datetime) -> tuple[float, float]:
+        in_win = self.in_window(when)
+        rule_bands = self._rule_bands(zone, when)
         return resolve_band(
             zone.tier, in_win, self.tier_band(zone.tier), (self.bands["day_min"], self.bands["day_max"]), rule_bands
         )
@@ -1014,6 +1037,7 @@ class DriftController:
             self.door_closed(z) if has_door else None,
             self.ac_zone_temp(z),
             z.sensor_id is not None and _f(self.hass.states.get(z.sensor_id)) is not None,
+            self.rule_band(z, dt_util.now()),
         )
 
     # ------------------------------------------------------------------ fan and airflow context (IDEAS 26, record only)
@@ -1106,6 +1130,44 @@ class DriftController:
                 _LOGGER.info("%s reached its %d-minute run cap; shut until %s", z.name, cap, (now + cool).strftime("%H:%M"))
         return frozenset(capped)
 
+    def _update_tier3_caps(self, now: datetime) -> frozenset[str]:
+        """Zone ids of tier 3 rooms whose run-to-target is suspended (IDEAS 28).
+
+        A tier 3 room with a comfort rule is run to its target when a run is for it. A big room whose sensor
+        never gets there (a constant zone at a 5% vent) would keep the AC going, so after the cap its run-to-target
+        is switched off for the cool-down and it goes back to ending at its band edge. It is never shut: it is
+        still served while above its band. In step with the tier 2 clocks, but kept in its own dicts.
+        """
+        cap = int(self.cfg[CONF_TIER3_CAP])
+        cool = timedelta(minutes=int(self.cfg[CONF_TIER3_COOLDOWN]))
+        running = self.ac_mode_actual in ACTIVE_MODES
+        on = bool(self.cfg.get(CONF_TIER3_RUN_TO_TARGET, True)) and cap > 0
+        suspended: set[str] = set()
+        for z in self.zones:
+            zid = z.climate_id
+            if z.tier < 3 or not on:
+                self._t3_open_since.pop(zid, None)
+                self._t3_suspended_until.pop(zid, None)
+                continue
+            until = self._t3_suspended_until.get(zid)
+            if until is not None and now >= until:
+                self._t3_suspended_until.pop(zid, None)
+                until = None
+            if until is not None:
+                suspended.add(zid)
+                continue
+            st = self.hass.states.get(zid)
+            if not running or st is None or st.state == "off" or not self.rule_band(z, now):
+                self._t3_open_since.pop(zid, None)
+                continue
+            since = self._t3_open_since.setdefault(zid, now)
+            if now - since >= timedelta(minutes=cap):
+                self._t3_suspended_until[zid] = now + cool
+                self._t3_open_since.pop(zid, None)
+                suspended.add(zid)
+                _LOGGER.info("%s did not reach its target in %d minutes; ends at its band edge until %s", z.name, cap, (now + cool).strftime("%H:%M"))
+        return frozenset(suspended)
+
     def zone_capped_until(self, z: Zone) -> str | None:
         until = self._zone_capped_until.get(z.climate_id)
         return until.strftime("%H:%M") if until else None
@@ -1122,6 +1184,7 @@ class DriftController:
             min_off_min=int(c[CONF_MIN_OFF]),
             tier2_cap_min=int(c[CONF_TIER2_CAP]),
             tier2_cooldown_min=int(c[CONF_TIER2_COOLDOWN]),
+            tier3_run_to_target=bool(c.get(CONF_TIER3_RUN_TO_TARGET, True)),
             start_lag_min=int(c[CONF_START_LAG]),
             tolerance_c=float(c[CONF_TOLERANCE]),
             recovery_max_c=float(c[CONF_RECOVERY_MAX]),
@@ -1179,6 +1242,7 @@ class DriftController:
                 prev_driver=self.decision.myzone if self.decision else None,
                 solar_surplus_w=surplus,
                 capped_zones=capped,
+                tier3_suspended=self._update_tier3_caps(now),
                 solar_low_min=(now - self._solar_low_since).total_seconds() / 60 if self._solar_low_since else 0.0,
                 settings=self._settings(),
                 run_is_ours=self.run_is_ours,

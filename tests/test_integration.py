@@ -1163,3 +1163,67 @@ async def test_status_shows_fan_mode_open_zones_and_vents(hass: HomeAssistant, f
     vents = attrs["vents"]
     assert vents["AC Master"] == 75.0 if "AC Master" in vents else list(vents.values()).count(75.0) == 1
     assert None in vents.values()
+
+
+# ------------------------------------------------------------------ IDEAS 28: tier 3 run-to-target cap
+def _office_open(hass, on=True):
+    hass.states.async_set("climate.ac_office", "cool" if on else "off", {"current_temperature": 25.0, "temperature": 23})
+
+
+async def test_tier3_cap_suspends_run_to_target_then_lets_it_back(hass, freezer):
+    entry, c, _, _ = await _watch_setup(hass, freezer, at="2026-01-15 14:00:00+11:00", nursery=24.0)
+    zid = "climate.ac_office"
+    c.rule_band = lambda z, when: z.climate_id == zid  # as if a comfort rule holds the Office's band
+    _office_open(hass)
+    c.ac_mode_actual = "cool"
+    now = dt_util.now()
+    assert c._update_tier3_caps(now) == frozenset()
+    assert c._update_tier3_caps(now + timedelta(minutes=44)) == frozenset()
+    assert c._update_tier3_caps(now + timedelta(minutes=45)) == frozenset({zid})  # the 45-minute default
+    assert c._update_tier3_caps(now + timedelta(minutes=70)) == frozenset({zid})  # still in the 30-minute cool-down
+    assert c._update_tier3_caps(now + timedelta(minutes=76)) == frozenset()  # cool-down over
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_tier3_cap_clock_resets_with_the_run_and_a_zero_cap_or_option_off_disables_it(hass, freezer):
+    entry, c, _, _ = await _watch_setup(hass, freezer, at="2026-01-15 14:00:00+11:00", nursery=24.0)
+    zid = "climate.ac_office"
+    c.rule_band = lambda z, when: z.climate_id == zid
+    _office_open(hass)
+    c.ac_mode_actual = "cool"
+    now = dt_util.now()
+    c._update_tier3_caps(now)
+    c.ac_mode_actual = "off"  # the run ended
+    assert c._update_tier3_caps(now + timedelta(minutes=30)) == frozenset() and zid not in c._t3_open_since
+    c.ac_mode_actual = "cool"
+    assert c._update_tier3_caps(now + timedelta(minutes=60)) == frozenset()  # a fresh clock, not 60 minutes
+    c.rule_band = lambda z, when: False  # the room's rule is no longer active
+    assert c._update_tier3_caps(now + timedelta(minutes=200)) == frozenset() and zid not in c._t3_open_since
+    c.rule_band = lambda z, when: z.climate_id == zid
+    c.cfg["tier3_cap_minutes"] = 0
+    c._update_tier3_caps(now + timedelta(minutes=300))
+    assert c._update_tier3_caps(now + timedelta(minutes=900)) == frozenset()
+    c.cfg["tier3_cap_minutes"] = 45
+    c.cfg["tier3_run_to_target"] = False
+    c._update_tier3_caps(now + timedelta(minutes=1000))
+    assert c._update_tier3_caps(now + timedelta(minutes=1100)) == frozenset()
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_tier3_cap_clocks_survive_a_reload_and_rule_band_follows_the_rules(hass, freezer):
+    entry, c, _, _ = await _watch_setup(hass, freezer, at="2026-01-15 14:00:00+11:00", nursery=24.0)
+    zid = "climate.ac_office"
+    now = dt_util.now()
+    nursery, office = (next(z for z in c.zones if z.climate_id == i) for i in ("climate.ac_nursery", zid))
+    assert not c.rule_band(office, now)  # no comfort rule here: the guard band
+    assert not c.rule_band(nursery, now)
+    c._t3_open_since[zid] = now - timedelta(minutes=20)
+    c._t3_suspended_until[zid] = now + timedelta(minutes=10)
+    c._t3_open_since["climate.gone"] = now  # a zone no longer configured is dropped on load
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    c2 = entry.runtime_data
+    assert c2 is not c
+    assert c2._t3_open_since == {zid: now - timedelta(minutes=20)}
+    assert c2._t3_suspended_until == {zid: now + timedelta(minutes=10)}
+    await hass.config_entries.async_unload(entry.entry_id)

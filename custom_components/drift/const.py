@@ -40,6 +40,9 @@ CONF_MIN_RUN = "min_run_minutes"
 CONF_MIN_OFF = "min_off_minutes"
 CONF_TIER2_CAP = "tier2_cap_minutes"
 CONF_TIER2_COOLDOWN = "tier2_cooldown_minutes"
+CONF_TIER3_RUN_TO_TARGET = "tier3_run_to_target"
+CONF_TIER3_CAP = "tier3_cap_minutes"
+CONF_TIER3_COOLDOWN = "tier3_cooldown_minutes"
 CONF_COOL_DEPTH = "cool_depth"
 CONF_HEAT_DEPTH = "heat_depth"
 CONF_PRECOOL_DEPTH = "precool_depth"
@@ -70,6 +73,9 @@ DEFAULTS = {
     CONF_MIN_OFF: 20,
     CONF_TIER2_CAP: 45,
     CONF_TIER2_COOLDOWN: 60,
+    CONF_TIER3_RUN_TO_TARGET: True,
+    CONF_TIER3_CAP: 45,
+    CONF_TIER3_COOLDOWN: 30,
     CONF_COOL_DEPTH: 1.5,
     CONF_HEAT_DEPTH: 1.5,
     CONF_PRECOOL_DEPTH: 3.0,

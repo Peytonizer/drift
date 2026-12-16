@@ -39,6 +39,9 @@ class ZoneInput:
     # from a separate room sensor, which reads warmer or cooler than the AC's sensor.
     ac_temp: float | None = None
     room_sensor: bool = False
+    # The zone's current band comes from an active comfort rule (an occupied room), not from the empty-room guard
+    # or an overnight tier band. Only such a room is run to its target when a run is for it (IDEAS 28).
+    rule_band: bool = False
 
 
 @dataclass
@@ -79,6 +82,9 @@ class Settings:
     # cool-down. For a big room with the door always open, whose sensor may never reach target.
     tier2_cap_min: int = 45  # 0 turns the cap off
     tier2_cooldown_min: int = 60
+    # IDEAS 28: a run for an occupied tier 3 room goes to its target, as for tiers 1 and 2, instead of ending
+    # as soon as the room is back inside its band. Off = the band-edge rule for every tier 3 room.
+    tier3_run_to_target: bool = True
     # Forecast-aware target (IDEAS 14): aim for the shallowest target from which the room's own
     # drift stays in band for coast_horizon_h, instead of always cool_depth below the band edge.
     coast_target: bool = True
@@ -113,6 +119,9 @@ class PlanInput:
     solar_low_min: float = 0.0  # minutes the surplus has stayed below the pre-cool stop level
     # Zones that hit their run cap and are in the cool-down (the controller keeps the clocks)
     capped_zones: frozenset[str] = frozenset()
+    # Tier 3 rooms whose run-to-target is suspended: they kept a run alive for the tier 3 cap without getting there
+    # (IDEAS 28). They fall back to the band-edge rule; unlike a tier 2 capped room they stay open and are still served.
+    tier3_suspended: frozenset[str] = frozenset()
     settings: Settings = field(default_factory=Settings)
     # False when the run in progress wasn't started by Drift (inherited across a restart or begun
     # by a person): the minimum-run hold exists to protect the compressor from Drift's own
@@ -629,7 +638,10 @@ def plan(inp: PlanInput) -> Decision:
                 continue  # a closed tier 1 room mustn't keep a run alive that isn't for it
             tgt = _target(inp, z, mode, precool_run)
             lo, hi = inp.band_fn(z.zone_id, now)
-            if z.tier <= 2:
+            to_target = z.tier <= 2 or (
+                s.tier3_run_to_target and z.rule_band and z.zone_id in needing_now and z.zone_id not in inp.tier3_suspended
+            )
+            if to_target:
                 if (mode == "cool" and z.temp > tgt + 0.2) or (mode == "heat" and z.temp < tgt - 0.2):
                     unsatisfied.append(z)
             elif (mode == "cool" and z.temp > hi) or (mode == "heat" and z.temp < lo):
