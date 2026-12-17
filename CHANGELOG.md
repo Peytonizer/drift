@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-17
 
 - A run for an occupied tier 3 room now goes to that room's target. Tier 1 and 2 rooms keep a run alive until
   they are within 0.2 °C of their target, but a tier 3 room only until it was back inside its band, so a run
