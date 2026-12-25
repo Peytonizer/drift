@@ -1227,3 +1227,39 @@ async def test_tier3_cap_clocks_survive_a_reload_and_rule_band_follows_the_rules
     assert c2._t3_open_since == {zid: now - timedelta(minutes=20)}
     assert c2._t3_suspended_until == {zid: now + timedelta(minutes=10)}
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_energy_sensor_never_publishes_a_zero_on_load(hass, freezer):
+    """IDEAS 29: a 0 before the restored total reads as a meter reset in long-term statistics."""
+    from custom_components.drift.const import STORAGE_KEY, STORAGE_VERSION
+    from homeassistant.const import EVENT_STATE_CHANGED
+    from homeassistant.helpers.storage import Store
+
+    freezer.move_to("2026-11-20 17:10:00+11:00")
+    await _setup_states(hass)
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "automation", "turn_off")
+    entry = await _config_flow(hass)
+    await hass.config_entries.async_unload(entry.entry_id)
+    store = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}")
+    data = await store.async_load()
+    data["totals"] = {**(data.get("totals") or {}), "ac_kwh": 123.4}
+    await store.async_save(data)
+
+    seen = []
+    hass.bus.async_listen(
+        EVENT_STATE_CHANGED,
+        lambda e: seen.append(e.data["new_state"].state) if e.data["entity_id"] == "sensor.drift_ac_energy" else None,
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert seen and float(seen[0]) == 123.4
+    assert all(s not in ("0", "0.0") for s in seen)
+
+    seen.clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert all(s not in ("0", "0.0") for s in seen)
+    assert float(hass.states.get("sensor.drift_ac_energy").state) == 123.4
+    await hass.config_entries.async_unload(entry.entry_id)

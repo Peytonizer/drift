@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The energy sensors no longer drop to 0 each time Drift loads. The platforms were set up before the saved state was
+  read, so each energy sensor briefly reported 0 and then its restored total, and Home Assistant's statistics
+  read that as a meter reset and added the whole total again as new consumption (impossible daily jumps on any
+  day with a restart or an options reload). Saved state is now restored first, and the energy sensors stay
+  unknown until it is. Statistics already recorded are not repaired; they can be corrected in Developer tools →
+  Statistics.
+
 ## 1.3.0 — 2026-12-17
 
 - A run for an occupied tier 3 room now goes to that room's target. Tier 1 and 2 rooms keep a run alive until

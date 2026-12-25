@@ -164,6 +164,8 @@ class EnergySensor(DriftEntity, SensorEntity):
 
     @property
     def native_value(self):
+        if not self.controller.loaded:
+            return None  # never publish a default 0: statistics would read it as a meter reset
         return round(getattr(self.controller.totals, self._field), 3)
 
 

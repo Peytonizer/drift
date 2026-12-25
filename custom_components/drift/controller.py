@@ -178,6 +178,9 @@ class DriftController:
         # True from a restart until the AC entity first reports a state: not loaded yet isn't an outage.
         self._awaiting_first_state = False
         self._loaded: dict = {}
+        # False until async_load() has restored the saved state; entities that feed long-term statistics
+        # wait for it so a reload never publishes a fresh 0 before the restored total.
+        self.loaded = False
         self.override_until: datetime | None = None
         # MyAir can drop commands or go unavailable for a while. These track that so a
         # glitch is retried and reported rather than mistaken for someone changing the AC.
@@ -235,7 +238,8 @@ class DriftController:
             if eid != t1 and eid not in (self.cfg.get(CONF_TIER2_ZONES) or []):
                 self.zones.append(Zone(eid, 3, None, nm(eid), eid in constants))
 
-    async def async_start(self) -> None:
+    async def async_load(self) -> None:
+        """Restore saved state. Runs before the platforms are forwarded, so no entity ever shows a default."""
         data = await self._store.async_load() or {}
         self._loaded = data
         self.enabled = data.get("enabled", False)
@@ -293,7 +297,9 @@ class DriftController:
             # A restart isn't an outage: the entity just isn't loaded yet. Wait for its first
             # state instead of starting the "recently back" grace that would resend a person's change.
             self._awaiting_first_state = True
+        self.loaded = True
 
+    async def async_start(self) -> None:
         self._unsubs.append(async_track_time_interval(self.hass, self._async_sample, timedelta(seconds=SAMPLE_INTERVAL_SEC)))
         self._unsubs.append(async_track_time_interval(self.hass, self._async_control, timedelta(minutes=CONTROL_INTERVAL_MIN)))
         if self.cfg.get(CONF_AC_PHASE_POWER):
